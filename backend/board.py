@@ -223,6 +223,7 @@ def build(feed):
         "circuit_key": ((info.get("Meeting") or {}).get("Circuit") or {}).get("Key"),
         "session": _session_label(info, part),
         "type": typ,
+        "part": part,
         "status": status,
         "track": {"text": track_text, "colour": track_colour, "code": code},
         "lap": lap.get("CurrentLap"), "laps": lap.get("TotalLaps"),

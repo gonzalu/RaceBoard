@@ -303,6 +303,25 @@ function drawTowerRow(t, r, i, field, index) {
   else if (!dim && r.pit_out) drawText(x0 + 121, y, 'E', C.green);
 }
 
+// Qualifying knockout lines: Q1 drops the bottom half of the cars past ten
+// (P17-22 with 22 cars, P16-20 with 20), Q2 drops the rest down to the top
+// ten. The line for the part being run is red; earlier parts' lines stay in
+// grey, above the cars they knocked out.
+function drawCutLines(t) {
+  if (t.type !== 'Qualifying' || t.series === 'motogp' || !t.part) return;
+  const n = t.rows.length;
+  if (n <= 10) return;
+  const cuts = [n - Math.ceil((n - 10) / 2), 10];
+  for (let p = 1; p <= Math.min(t.part, 2); p++) {
+    const after = cuts[p - 1];   // the line goes under this position
+    if (after < 1 || after >= Math.min(n, ROWS * 2)) continue;
+    const i = after - 1;
+    const x0 = COL_X[i < ROWS ? 0 : 1];
+    const y = ROW_Y0 + (i % ROWS) * ROW_PITCH + 8;   // in the gap under the row
+    fillRect(x0, y, 126, 1, p === t.part ? C.red : C.faint);
+  }
+}
+
 function buildTimingFrame(data, fieldIdx, rcIdx) {
   const t = data.timing;
   clear();
@@ -329,6 +348,7 @@ function buildTimingFrame(data, fieldIdx, rcIdx) {
   hLine(21, C.faint);
 
   t.rows.slice(0, ROWS * 2).forEach((r, i) => drawTowerRow(t, r, i, field, i));
+  drawCutLines(t);
 
   // footer: race control, or the weather when race control has nothing to say
   hLine(133, C.faint);
