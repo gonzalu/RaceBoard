@@ -109,6 +109,7 @@ def api_board():
     return {
         "build": BUILD,
         "mode": mode,
+        "options": {"logos": config.LOGOS},
         "feed": {
             "connected": feed.connected,
             "replay": feed.replay,

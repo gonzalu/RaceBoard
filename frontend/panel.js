@@ -316,10 +316,11 @@ function drawMark(x, y, art, color) {
 // logo with a gap to the next) and columns 134 wide, the logo in front.
 const T_Y0 = 24, T_PITCH = 11, T_COL_X = [0, 137], T_COL_W = 134;
 
-// teams.js draws the logos; a page left over from before it existed doesn't
-// load it, and then the colour bars stand in
+// teams.js draws the logos; with RACEBOARD_LOGOS=0, or a page left over from
+// before teams.js existed, the colour bars stand in
 function teamLogoDrawn(team, x, y) {
-  return typeof drawTeamLogo === 'function' && drawTeamLogo(team, x, y);
+  const off = data && data.options && data.options.logos === false;
+  return !off && typeof drawTeamLogo === 'function' && drawTeamLogo(team, x, y);
 }
 
 function drawTowerRow(t, r, i, field, index) {

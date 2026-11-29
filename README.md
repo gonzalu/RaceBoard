@@ -62,7 +62,7 @@ a race ends, or 30 minutes after practice or qualifying):
 
 - the running order in two columns of eleven, each car with its team's logo
   in front: 9x9 LED marks drawn for the panel (MotoGP riders get their team
-  colour)
+  colour, and `RACEBOARD_LOGOS=0` gives every car its colour bar instead)
 - a value column that cycles every 8 s: interval, gap to the leader, last
   lap and places gained or lost since the start in a race; best lap and gap
   in practice and qualifying
@@ -324,6 +324,7 @@ All in `raceboard.env`; see `raceboard.env.example` for the full list.
 | `RACEBOARD_RECORD` | `1` | Record live sessions to `data/recordings/` |
 | `RACEBOARD_REPLAY` | | Replay a recording instead of the live feed |
 | `RACEBOARD_REPLAY_SPEED` | `1` | Replay speed multiplier |
+| `RACEBOARD_LOGOS` | `1` | Team logos on the timing tower; `0` shows each team's colour bar |
 | `RACEBOARD_MOTOGP` | `1` | MotoGP's timing tower and pages; `0` turns them off |
 | `RACEBOARD_MOTOGP_REPLAY` | | Replay a MotoGP recording instead of its live feed |
 

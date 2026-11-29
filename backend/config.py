@@ -45,6 +45,10 @@ def _on(name, default="1"):
 # sessions around a MotoGP round. 0 turns it all off.
 MOTOGP = _on("RACEBOARD_MOTOGP")
 
+# Team logos in front of each car on the timing tower; 0 shows the team's
+# colour bar instead.
+LOGOS = _on("RACEBOARD_LOGOS")
+
 # Play a MotoGP recording (data/recordings/*_MotoGP_*.jsonl) instead of its
 # live feed, at RACEBOARD_REPLAY_SPEED.
 MOTOGP_REPLAY = os.environ.get("RACEBOARD_MOTOGP_REPLAY", "").strip()
