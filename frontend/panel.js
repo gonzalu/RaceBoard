@@ -270,6 +270,7 @@ function rowValue(t, r, field, index) {
     if (r.pit_out) return ['PIT EXIT', C.cyan];
   }
   if (field === 'gained') {
+    if (t.status === 'Inactive') return ['', C.dim];   // on the grid: nothing gained yet
     const g = r.gained;
     if (g == null) return [r.grid ? '' : 'PIT START', C.dim];
     return g > 0 ? [`+${g}`, C.green] : g < 0 ? [`${g}`, C.red] : ['=', C.dim];
@@ -709,6 +710,10 @@ function labelCars(cars, at, keepOff) {
 // places on it (from the mini-sectors they've passed) are known.
 function carMapDue(t) {
   if (!t.map || !CFG.MAP_MS) return false;
+  // only while the session runs: before it (on the grid, in the garage) and
+  // after the flag every car sits where it last crossed a timing point,
+  // piled up in one or two spots
+  if (t.status !== 'Started') return false;
   if (!t.rows.some(r => r.lap_pos != null && !r.in_pit)) return false;
   return Date.now() % CFG.MAP_EVERY_MS < CFG.MAP_MS;
 }
