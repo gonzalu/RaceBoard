@@ -70,6 +70,19 @@ app = FastAPI(lifespan=lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 
+@app.middleware("http")
+async def revalidate(request, call_next):
+    """Make the browser check the page and its scripts with us on every load.
+
+    With no Cache-Control a browser may reuse its old copy of panel.js, so a
+    cast TV that reloads itself for a new build can come back with the old
+    code. no-cache still lets it reuse that copy when the ETag matches.
+    """
+    response = await call_next(request)
+    response.headers.setdefault("Cache-Control", "no-cache")
+    return response
+
+
 @app.get("/api/board")
 def api_board():
     mode = board.mode_for(feed)
