@@ -395,8 +395,11 @@ def timing(now=None):
         return None
     code = head.get("session_shortname") or ""
     label, kind = SESSIONS.get(code, (head.get("session_name", "").upper(), "Practice"))
-    finished = head.get("session_status_id") == "F"
-    waiting = head.get("session_status_id") == "N"   # not started: on the grid, or before the pit lane opens
+    # Session status, as seen through a race: N before the start (on the grid,
+    # or before the pit lane opens), S while it runs, C for about a minute
+    # after the chequered flag, then F once the result is final.
+    finished = head.get("session_status_id") in ("C", "F")
+    waiting = head.get("session_status_id") == "N"
     riders = sorted((snap.get("rider") or {}).values(), key=lambda r: r.get("order") or 99)
     codes = dict(_codes([(r.get("rider_id"), r.get("rider_name") or "", r.get("rider_surname") or "") for r in riders]))
     codes.update({k: v for k, v in _d["codes"].items() if k in codes})
@@ -407,7 +410,8 @@ def timing(now=None):
     rows = []
     for i, r in enumerate(riders):
         pos = r.get("pos")
-        # CL: classified, NS: not started yet. Anything else is a rider out of it.
+        # CL: classified, NS: not started yet. Anything else is a rider out of
+        # it: in Valencia's race a crash showed NC (in the box), then RT.
         out = (r.get("status_name") or "CL") not in ("CL", "NS", "")
         row = {
             "num": str(r.get("rider_number") or ""),
