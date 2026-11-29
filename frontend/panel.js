@@ -331,13 +331,18 @@ function buildTimingFrame(data, fieldIdx, rcIdx) {
   const stale = !data.feed.replay && data.feed.age_s != null && data.feed.age_s > CFG.STALE_S;
   if (stale) drawRight(W - 1, 1, 'NO FEED', C.red);
   else if (t.type === 'Race' && t.laps) drawRight(W - 1, 1, `LAP ${orIf(t.lap, 0)}/${t.laps}`, C.amber);
-  else if (remainingNow() != null) drawRight(W - 1, 1, fmtClock(remainingNow()), C.amber);
+  else if (remainingNow() != null && !startsInNow()) drawRight(W - 1, 1, fmtClock(remainingNow()), C.amber);
 
   // track status: green is just a word, anything else takes the whole band
   const fields = timingFields(t);
   const [field, label] = fields[fieldIdx % fields.length];
   const tc = t.track.colour;
-  if (tc === 'green' || !t.track.text) {
+  const startsIn = startsInNow();
+  if (startsIn) {
+    // before the session: count down to its scheduled start
+    fillRect(0, 10, W, 10, C.white);
+    drawCentered(11, `STARTS IN ${fmtClock(startsIn)}`, C.black);
+  } else if (tc === 'green' || !t.track.text) {
     drawText(0, 11, t.track.text || '', C.green);
     drawRight(W - 1, 11, label, C.dim);
   } else {
@@ -999,6 +1004,13 @@ function remainingNow() {
   if (!t || t.remaining_s == null) return null;
   if (t.status !== 'Started') return t.remaining_s;
   return Math.max(0, t.remaining_s - Math.floor((Date.now() - receivedAt) / 1000));
+}
+
+// Seconds to the session's start, counted down between polls; 0 once it's due.
+function startsInNow() {
+  const t = data && data.timing;
+  if (!t || !t.starts_in_s) return 0;
+  return Math.max(0, t.starts_in_s - Math.floor((Date.now() - receivedAt) / 1000));
 }
 
 async function poll() {

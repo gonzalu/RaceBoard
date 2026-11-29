@@ -211,6 +211,12 @@ def build(feed):
         track_text, track_colour = "NOT STARTED", "white"
 
     remaining = _remaining(st.get("ExtrapolatedClock") or {}, feed.now())
+    # before the session: seconds to its scheduled start, as the delayed board sees it
+    start, _ = _session_window(info)
+    starts_in = None
+    if start and status not in RUNNING and status not in FINISHED:
+        s = int((start - feed.now()).total_seconds())
+        starts_in = s if s > 0 else None
 
     msgs = _list((st.get("RaceControlMessages") or {}).get("Messages"))
     rc = [{"text": m.get("Message", ""), "flag": m.get("Flag"), "cat": m.get("Category"),
@@ -228,6 +234,7 @@ def build(feed):
         "track": {"text": track_text, "colour": track_colour, "code": code},
         "lap": lap.get("CurrentLap"), "laps": lap.get("TotalLaps"),
         "remaining_s": remaining,
+        "starts_in_s": starts_in,
         "rows": rows,
         "race_control": rc,
         "weather": {"air": w.get("AirTemp"), "track": w.get("TrackTemp"),

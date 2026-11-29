@@ -71,7 +71,8 @@ a race ends, or 30 minutes after practice or qualifying):
 - fastest lap holder in purple; knocked-out qualifiers dimmed
 - in qualifying, a red line above the drop zone of the part being run (under
   P16 in Q1 with 22 cars, under P10 in Q2), and a grey one where Q1 cut
-- laps (race) or session clock (practice, qualifying)
+- laps (race) or session clock (practice, qualifying); before the session,
+  a `STARTS IN` countdown to its scheduled start
 - track status: green, yellow, safety car, VSC, red flag and chequered flag
   fill the whole band. A red flag stays up until the session restarts, and
   the clock follows F1's own, extensions included

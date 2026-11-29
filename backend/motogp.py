@@ -440,6 +440,11 @@ def timing(now=None):
             remaining = int(rem * sched / dur) if dur and sched else None
         except ValueError:
             remaining = None
+    starts_in = None
+    if waiting and s:
+        # the board runs DELAY_S behind, so the start reaches it that much later
+        left = int((datetime.fromisoformat(s["start"]) - now).total_seconds() + config.DELAY_S)
+        starts_in = left if left > 0 else None
     meeting = ((snap.get("event") or {}).get("additional_name") or (e or {}).get("name") or "").upper()
     return {
         "series": "motogp",
@@ -452,6 +457,7 @@ def timing(now=None):
         else {"text": "", "colour": "green", "code": "1"},
         "lap": lap, "laps": laps,
         "remaining_s": remaining,
+        "starts_in_s": starts_in,
         "rows": rows,
         "race_control": [],
         "weather": {"air": None, "track": None, "rain": False},
