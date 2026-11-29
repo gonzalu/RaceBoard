@@ -284,6 +284,21 @@ function rowValue(t, r, field, index) {
   return [v, r.out ? C.dim : C.text];
 }
 
+// 5x7 markers for the gap between position and name, as on the broadcast
+// tower: '#' lit, '-' left dark inside a lit block
+const MARKS = {
+  // a stewards' block: '!' cut out of a yellow (investigation) or red (penalty) tile
+  inv: ['#####', '##-##', '##-##', '##-##', '#####', '##-##', '#####'],
+  // fastest lap: a small clock
+  fast: ['.....', '.###.', '#.#.#', '#.###', '#...#', '.###.', '.....'],
+};
+
+function drawMark(x, y, art, color) {
+  art.forEach((row, j) => {
+    for (let i = 0; i < 5; i++) if (row[i] === '#') setPx(x + i, y + j, color);
+  });
+}
+
 function drawTowerRow(t, r, i, field, index) {
   const x0 = COL_X[i < ROWS ? 0 : 1];
   const y = ROW_Y0 + (i % ROWS) * ROW_PITCH;
@@ -291,6 +306,10 @@ function drawTowerRow(t, r, i, field, index) {
   fillRect(x0, y, 2, 7, dim ? C.faint : hex(r.colour));
   drawRight(x0 + 15, y, orIf(r.pos, '-'), dim ? C.dim : C.text);
   drawText(x0 + 22, y, r.tla, dim ? C.dim : (r.fastest ? C.purple : C.text));
+  // stewards first (a penalty over an investigation), then the fastest lap
+  if (r.mark === 'pen') drawMark(x0 + 16, y, MARKS.inv, C.red);
+  else if (r.mark === 'inv') drawMark(x0 + 16, y, MARKS.inv, C.yellow);
+  else if (r.fastest && !dim) drawMark(x0 + 16, y, MARKS.fast, C.purple);
   const [v, col] = rowValue(t, r, field, index);
   drawRight(x0 + 93, y, fit(v, 8), col);
   if (r.tyre) {

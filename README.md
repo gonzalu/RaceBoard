@@ -68,7 +68,10 @@ a race ends, or 30 minutes after practice or qualifying):
   pit lane, `E` on the way out. In practice and qualifying, and after the
   flag, a car in the pits keeps its time; in a running race a stop takes the
   value column (`IN PIT` / `PIT EXIT`). `STOPPED` and `OUT` always do
-- fastest lap holder in purple; knocked-out qualifiers dimmed
+- fastest lap holder in purple, with a clock beside the position; knocked-out
+  qualifiers dimmed
+- the stewards, from race control's messages: a yellow `!` beside a car under
+  investigation, a red one for a penalty not yet served
 - in qualifying, a red line above the drop zone of the part being run (under
   P16 in Q1 with 22 cars, under P10 in Q2), and a grey one where Q1 cut
 - laps (race) or session clock (practice, qualifying); before the session,

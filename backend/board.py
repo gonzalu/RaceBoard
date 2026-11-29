@@ -5,6 +5,7 @@ practice has a fastest-lap table, qualifying has one of those per part), so
 they are all folded into one row shape here and the panel never has to care.
 """
 
+import re
 from datetime import datetime, timedelta, timezone
 
 from . import config
@@ -90,6 +91,46 @@ def _lap_pos_now(num, line, lap_s, now):
     step = 1 / n
     ran = (now - prev[1]).total_seconds() / lap_s
     return round(min(pos + min(ran, step * 0.95), 0.9999), 4)
+
+
+_CAR = re.compile(r"\bCARS? ((?:\d{1,2} \([A-Z]{3}\)(?:,? AND |, )?)+)")
+_NUM = re.compile(r"(\d{1,2}) \([A-Z]{3}\)")
+
+
+def _steward_marks(msgs):
+    """Each car's open stewards' business from race control's messages, in
+    order: 'pen' for a penalty not yet served, 'inv' for an incident under
+    investigation. Noted incidents, reviewed ones and served penalties drop
+    off, as on the broadcast tower."""
+    marks = {}
+    for m in msgs:
+        text = (m.get("Message") or "").upper()
+        if "STEWARDS" not in text and "PENALTY" not in text:
+            continue
+        nums = [n for g in _CAR.findall(text) for n in _NUM.findall(g)]
+        if not nums:
+            continue
+        if "PENALTY SERVED" in text:
+            new = None
+        elif "NO FURTHER" in text or "REVIEWED" in text:
+            for n in nums:   # clears the investigation, not a penalty from another incident
+                if marks.get(n) == "inv":
+                    marks.pop(n)
+            continue
+        elif "PENALTY" in text and "WARNING" not in text:
+            new = "pen"
+        elif "UNDER INVESTIGATION" in text or "WILL BE INVESTIGATED" in text:
+            new = "inv"
+        else:
+            continue
+        for n in nums:
+            if new:
+                # a penalty stays until served, whatever comes after it
+                if marks.get(n) != "pen" or new == "pen":
+                    marks[n] = new
+            else:
+                marks.pop(n, None)
+    return marks
 
 
 def _list(v):
@@ -187,6 +228,8 @@ def build(feed):
     times = sorted(t for t in (_lap_s((l.get("LastLapTime") or {}).get("Value")) for l in lines) if t)
     typical = times[len(times) // 2] if times else 90
 
+    marks = _steward_marks(_list((st.get("RaceControlMessages") or {}).get("Messages")))
+
     rows = []
     for num, line in (td.get("Lines") or {}).items():
         if not isinstance(line, dict):
@@ -211,6 +254,7 @@ def build(feed):
             "last": (line.get("LastLapTime") or {}).get("Value") or "",
             "fastest": ((stats.get(num) or {}).get("PersonalBestLapTime") or {}).get("Position") == 1,
             "laps_done": line.get("NumberOfLaps"),
+            "mark": marks.get(str(num)),
             "lap_pos": _lap_pos_now(num, line, _lap_s((line.get("LastLapTime") or {}).get("Value")) or typical,
                                     feed.now()),
         }
