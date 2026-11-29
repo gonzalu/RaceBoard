@@ -23,6 +23,9 @@ COUNTRY = {
     "Saudi Arabia": "sa", "Singapore": "sg", "South Africa": "za", "Spain": "es", "Sweden": "se",
     "Switzerland": "ch", "Turkey": "tr", "UAE": "ae", "United Arab Emirates": "ae", "UK": "gb",
     "United Kingdom": "gb", "USA": "us", "United States": "us", "Argentina": "ar",
+    "New Zealand": "nz", "Denmark": "dk", "Colombia": "co", "Ireland": "ie", "Finland": "fi",
+    "Poland": "pl", "Thailand": "th", "Indonesia": "id", "Belgium": "be", "Czech Republic": "cz",
+    "Czechia": "cz", "Israel": "il", "Great Britain": "gb", "England": "gb",
 }
 
 

@@ -42,7 +42,8 @@ const C = {
   amber: 0xffb000, purple: 0xb04dff, cyan: 0x66d9ff,
   green: 0x2bd94a, yellow: 0xffd400, red: 0xff2a1f, white: 0xf2f2f2, black: 0x000000,
 };
-const TYRE = { S: C.red, M: C.yellow, H: C.white, I: C.green, W: 0x2a7fff };
+// F1's compounds; IndyCar's Firestones are P (primary) and A (alternate, red walls)
+const TYRE = { S: C.red, M: C.yellow, H: C.white, I: C.green, W: 0x2a7fff, P: C.white, A: C.red };
 
 const cvs = document.getElementById('panel');
 const ctx = cvs.getContext('2d');
@@ -353,7 +354,7 @@ function drawTowerRow(t, r, i, field, index) {
 // ten. The line for the part being run is red; earlier parts' lines stay in
 // grey, above the cars they knocked out.
 function drawCutLines(t) {
-  if (t.type !== 'Qualifying' || t.series === 'motogp' || !t.part) return;
+  if (t.type !== 'Qualifying' || t.series || !t.part) return;   // F1's knockout format only
   const n = t.rows.length;
   if (n <= 10) return;
   const cuts = [n - Math.ceil((n - 10) / 2), 10];
@@ -451,6 +452,10 @@ function idlePages(idle) {
   if (m && m.next) pages.push('moto_next');
   if (m && m.standings && m.standings.length) pages.push('moto_riders');
   if (m && m.result && m.result.rows.length) pages.push('moto_last');
+  const ic = idle.indycar;
+  if (ic && ic.next) pages.push('indy_next');
+  if (ic && ic.standings && ic.standings.length) pages.push('indy_drivers');
+  if (ic && ic.result && ic.result.rows.length) pages.push('indy_last');
   if (idle.today && idle.today.items && idle.today.items.length) pages.push('today');
   if (idle.today && idle.today.story) pages.push('story');
   return pages;
@@ -945,6 +950,9 @@ function buildIdleFrame(idle, pageIdx) {
   else if (page === 'moto_next') buildNextFrame(idle.motogp.next);
   else if (page === 'moto_riders') drawStandings('MOTOGP STANDINGS', idle.motogp.standings_round, idle.motogp.standings);
   else if (page === 'moto_last') drawResult(`MOTOGP ${idle.motogp.result.name}`, idle.motogp.result.rows);
+  else if (page === 'indy_next') buildNextFrame(idle.indycar.next);
+  else if (page === 'indy_drivers') drawStandings('INDYCAR STANDINGS', idle.indycar.standings_round, idle.indycar.standings);
+  else if (page === 'indy_last') drawResult(`INDYCAR ${idle.indycar.result.name}`, idle.indycar.result.rows);
   else buildLastFrame(idle);
 }
 

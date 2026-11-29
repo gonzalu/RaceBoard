@@ -53,6 +53,14 @@ LOGOS = _on("RACEBOARD_LOGOS")
 # live feed, at RACEBOARD_REPLAY_SPEED.
 MOTOGP_REPLAY = os.environ.get("RACEBOARD_MOTOGP_REPLAY", "").strip()
 
+# IndyCar: its timing tower during its sessions (after F1 and MotoGP), and its
+# pages in the week either side of a race. 0 turns it all off.
+INDYCAR = _on("RACEBOARD_INDYCAR")
+
+# Play an IndyCar recording (data/recordings/*_IndyCar_*.jsonl) instead of its
+# live feed, at RACEBOARD_REPLAY_SPEED.
+INDYCAR_REPLAY = os.environ.get("RACEBOARD_INDYCAR_REPLAY", "").strip()
+
 LIVE_BASE ="https://livetiming.formula1.com"
 JOLPICA = "https://api.jolpi.ca/ergast/f1"
 

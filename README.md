@@ -12,8 +12,8 @@ pit stops, flags and race control messages, updating as it happens, with a
 map of every car on track flashing up every 20 seconds. Between
 sessions it counts down to the next one and cycles through the track, the
 standings, the latest results and what happened in F1 on this day, with each
-driver's flag beside their name. MotoGP gets its own timing tower and pages
-too, with F1 first when both are on.
+driver's flag beside their name. MotoGP and IndyCar get their own timing
+towers and pages too, with F1 first when they overlap.
 
 It isn't styled to look like an LED panel, it emulates one: a real
 framebuffer, text drawn from the Adafruit GFX bitmap font that LED matrix
@@ -152,6 +152,26 @@ sessions: the next round with its weekend in your time zone, the riders'
 standings with places gained or lost, and the latest race or sprint result.
 The rest of the year they stay away. `RACEBOARD_MOTOGP=0` turns MotoGP off.
 
+### IndyCar
+
+IndyCar sessions, the Indianapolis 500 included, get the timing tower too:
+best laps and gaps in practice and qualifying; intervals, gaps, last laps and
+places gained since the start in a race, with `LAP n/200`-style laps. The
+tyre column shows Firestone's primaries (`P`) and alternates (`A`, red) with
+the laps since the last stop, `IN PIT` and `P` work as for F1, and the band
+shows the yellow, red, white and chequered flags. The feed has no team
+colours, so each car's bar is its engine's: Honda red, Chevrolet gold.
+
+IndyCar publishes practice and qualifying times only on its website, so
+RaceBoard doesn't wait for a schedule: from three days before a race until
+the day after, it watches IndyCar's live timing file, and the tower shows
+while a session is writing to it, then holds the result as F1's does. Order
+on the board: a running F1 session, then MotoGP, then IndyCar.
+
+In the week either side of a race, three pages join the cycle: the next race
+with its start in your time zone, the drivers' standings, and the last
+result. `RACEBOARD_INDYCAR=0` turns IndyCar off.
+
 ## Where the data comes from
 
 | What | Source | Notes |
@@ -159,6 +179,8 @@ The rest of the year they stay away. `RACEBOARD_MOTOGP=0` turns MotoGP off.
 | Live timing | `livetiming.formula1.com/signalrcore` | F1's own feed. Unofficial and undocumented; no login needed for timing. Car telemetry and GPS need an F1 TV login, so RaceBoard doesn't use them. |
 | Schedule, standings, results, history | [Jolpica](https://github.com/jolpica/jolpica-f1) (`api.jolpi.ca`) | The successor to the Ergast API. Free, no key. Every winner since 1950 is fetched once and kept in `data/history.json`, refreshed weekly. Where each title was clinched, and every driver's birthday, are worked out once (a few minutes of paced requests the first time) and kept in `data/lore.json`. |
 | MotoGP: calendar, live timing, standings, results | MotoGP's own API (`api.motogp.pulselive.com`) | The one motogp.com runs on. Unofficial and undocumented; no login. Live timing is polled every 4 s, only while a MotoGP session is on. Standings and results are kept in `data/motogp.json`. |
+| IndyCar: live timing | IndyCar's Race Control (`indycar.blob.core.windows.net/racecontrol`) | The JSON file racecontrol.indycar.com reads. Unofficial and undocumented; no login. Checked every 30 s over a race weekend, every 4 s while a session writes to it, and only fetched when it has changed. |
+| IndyCar: season, standings, last result | ESPN's public API (`site.api.espn.com`) | Unofficial; no key. Race days only, no session times. Kept in `data/indycar.json`. |
 | Race weekend forecast | [Open-Meteo](https://open-meteo.com/) | Free, no key. |
 | The day's story | [Wikipedia](https://en.wikipedia.org/) | The summary of the race or driver, through its REST API. Free, no key. Kept in `data/lore.json`. |
 | Track maps | [MultiViewer](https://multiviewer.app/) (`api.multiviewer.app`) | F1's own track outline and the rotation F1 TV uses, as the live timing apps draw them. Free, no key. Kept in `data/circuits/`, refreshed monthly. |
@@ -307,7 +329,8 @@ A plain snapshot (one JSON object, the hub's answer to a subscribe) also
 works; it shows that moment frozen.
 
 MotoGP sessions are recorded too, as `*_MotoGP_<round>_<session>.jsonl`, and
-play back with `RACEBOARD_MOTOGP_REPLAY`.
+play back with `RACEBOARD_MOTOGP_REPLAY`; IndyCar's as
+`*_IndyCar_<session>.jsonl`, with `RACEBOARD_INDYCAR_REPLAY`.
 
 ## Configuration
 
@@ -327,6 +350,8 @@ All in `raceboard.env`; see `raceboard.env.example` for the full list.
 | `RACEBOARD_LOGOS` | `1` | Team logos on the timing tower; `0` shows each team's colour bar |
 | `RACEBOARD_MOTOGP` | `1` | MotoGP's timing tower and pages; `0` turns them off |
 | `RACEBOARD_MOTOGP_REPLAY` | | Replay a MotoGP recording instead of its live feed |
+| `RACEBOARD_INDYCAR` | `1` | IndyCar's timing tower and pages; `0` turns them off |
+| `RACEBOARD_INDYCAR_REPLAY` | | Replay an IndyCar recording instead of its live feed |
 
 ## License
 
