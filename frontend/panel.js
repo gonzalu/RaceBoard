@@ -710,10 +710,11 @@ function labelCars(cars, at, keepOff) {
 // places on it (from the mini-sectors they've passed) are known.
 function carMapDue(t) {
   if (!t.map || !CFG.MAP_MS) return false;
-  // only while the session runs: before it (on the grid, in the garage) and
+  // only while the session runs (a race's formation lap too): before it
+  // (on the grid, in the garage) and
   // after the flag every car sits where it last crossed a timing point,
   // piled up in one or two spots
-  if (t.status !== 'Started') return false;
+  if (t.status !== 'Started' && !t.formation) return false;
   if (!t.rows.some(r => r.lap_pos != null && !r.in_pit)) return false;
   return Date.now() % CFG.MAP_EVERY_MS < CFG.MAP_MS;
 }

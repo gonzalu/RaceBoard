@@ -217,6 +217,13 @@ def build(feed):
     if start and status not in RUNNING and status not in FINISHED:
         s = int((start - feed.now()).total_seconds())
         starts_in = s if s > 0 else None
+    # A race's scheduled start is the formation lap; the feed only says
+    # Started at lights out, so the lap between is the scheduled time passed
+    # with the session still Inactive.
+    formation = bool(is_race and start and status == "Inactive"
+                     and timedelta(0) <= feed.now() - start <= timedelta(minutes=20))
+    if formation:
+        track_text = "FORMATION LAP"
 
     msgs = _list((st.get("RaceControlMessages") or {}).get("Messages"))
     rc = [{"text": m.get("Message", ""), "flag": m.get("Flag"), "cat": m.get("Category"),
@@ -235,6 +242,7 @@ def build(feed):
         "lap": lap.get("CurrentLap"), "laps": lap.get("TotalLaps"),
         "remaining_s": remaining,
         "starts_in_s": starts_in,
+        "formation": formation,
         "rows": rows,
         "race_control": rc,
         "weather": {"air": w.get("AirTemp"), "track": w.get("TrackTemp"),
