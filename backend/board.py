@@ -59,6 +59,39 @@ def _lap_pos(line):
     return round((i + done / n) / len(sectors), 4)
 
 
+_seen = {}   # car number -> (lap_pos, when it got there)
+
+
+def _lap_s(v):
+    """'1:28.021' -> 88.021"""
+    try:
+        m, s = v.split(":")
+        return int(m) * 60 + float(s)
+    except (AttributeError, ValueError):
+        return None
+
+
+def _lap_pos_now(num, line, lap_s, now):
+    """_lap_pos run on through the mini-sector the car is in, at the pace of
+    its last lap (lap_s), so the cars sharing one (four or five of them, in a
+    close race) spread out instead of sitting on one LED. Never past the next
+    one."""
+    pos = _lap_pos(line)
+    if pos is None:
+        _seen.pop(num, None)
+        return None
+    prev = _seen.get(num)
+    if not prev or prev[0] != pos:
+        _seen[num] = prev = (pos, now)
+    if not lap_s:
+        return pos
+    sectors = _list(line.get("Sectors"))
+    n = max(1, sum(len(_list((s or {}).get("Segments"))) for s in sectors))
+    step = 1 / n
+    ran = (now - prev[1]).total_seconds() / lap_s
+    return round(min(pos + min(ran, step * 0.95), 0.9999), 4)
+
+
 def _list(v):
     """Feed lists sometimes arrive as index-keyed dicts; read both the same way."""
     if isinstance(v, list):
@@ -148,6 +181,12 @@ def build(feed):
     app = (st.get("TimingAppData") or {}).get("Lines") or {}
     stats = (st.get("TimingStats") or {}).get("Lines") or {}
 
+    # a lap time for cars with none of their own yet (out laps, lap 1): the
+    # field's median, or about a lap of most circuits before anyone has one
+    lines = [l for l in (td.get("Lines") or {}).values() if isinstance(l, dict)]
+    times = sorted(t for t in (_lap_s((l.get("LastLapTime") or {}).get("Value")) for l in lines) if t)
+    typical = times[len(times) // 2] if times else 90
+
     rows = []
     for num, line in (td.get("Lines") or {}).items():
         if not isinstance(line, dict):
@@ -172,7 +211,8 @@ def build(feed):
             "last": (line.get("LastLapTime") or {}).get("Value") or "",
             "fastest": ((stats.get(num) or {}).get("PersonalBestLapTime") or {}).get("Position") == 1,
             "laps_done": line.get("NumberOfLaps"),
-            "lap_pos": _lap_pos(line),
+            "lap_pos": _lap_pos_now(num, line, _lap_s((line.get("LastLapTime") or {}).get("Value")) or typical,
+                                    feed.now()),
         }
         if is_race:
             # places made or lost since the start; 0 on the grid means a pit lane start
