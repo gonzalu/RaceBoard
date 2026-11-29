@@ -243,6 +243,7 @@ def build(feed):
             "pos": int(pos) if str(pos or "").isdigit() else None,
             "tla": d.get("Tla") or num,
             "colour": d.get("TeamColour") or "FFFFFF",
+            "team": d.get("TeamName") or "",
             "tyre": (stint.get("Compound") or "")[:1].upper() if stint.get("Compound") not in (None, "UNKNOWN") else "",
             "tyre_laps": stint.get("TotalLaps"),
             "pits": line.get("NumberOfPitStops"),

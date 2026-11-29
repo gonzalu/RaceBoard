@@ -5,11 +5,24 @@
  * GFX 5x7 bitmap font, and every lit LED painted as a physical dot. No styled
  * HTML text anywhere.
  *
- * 256x144 is 16:9, so it fills a TV, and it is the smallest size that fits the
+ * The pages are laid out on 256x144, 16:9, the smallest size that fits the
  * whole 22-car field at once: two columns of eleven, no paging during a race.
+ * The panel itself is a little bigger, 272x155: the timing tower and the car
+ * map use all of it (the tower's rows are taller and wider, for team logos),
+ * every other page sits in its middle. Still small enough that a TV which
+ * crops the edges of the picture shows all of it.
  */
 
-const W = 256, H = 144, TILE = 16;
+const FW = 272, FH = 155, TILE = 16;
+const PAGE_W = 256, PAGE_H = 144;
+// the page being drawn: its size, and where its top left sits on the panel
+let W = PAGE_W, H = PAGE_H, ox = 0, oy = 0;
+
+// full: the whole panel (tower, car map); otherwise a 256x144 page, centred
+function page(full) {
+  if (full) { W = FW; H = FH; ox = 0; oy = 0; }
+  else { W = PAGE_W; H = PAGE_H; ox = (FW - PAGE_W) >> 1; oy = (FH - PAGE_H) >> 1; }
+}
 const CHAR_W = 6, CHAR_H = 8;
 
 const CFG = {
@@ -33,8 +46,8 @@ const TYRE = { S: C.red, M: C.yellow, H: C.white, I: C.green, W: 0x2a7fff };
 
 const cvs = document.getElementById('panel');
 const ctx = cvs.getContext('2d');
-const fb = new Uint32Array(W * H);    // 0 = LED off
-let shown = new Uint32Array(W * H);   // what's on the canvas now, to skip idle repaints
+const fb = new Uint32Array(FW * FH);    // 0 = LED off
+let shown = new Uint32Array(FW * FH);   // what's on the canvas now, to skip idle repaints
 let pitch = 4;
 let gridCanvas = null;
 
@@ -44,8 +57,8 @@ function clear() { fb.fill(0); }
 
 function setPx(x, y, color) {
   x |= 0; y |= 0;
-  if (x < 0 || y < 0 || x >= W || y >= H) return;
-  fb[y * W + x] = color | 0x1000000;   // high bit marks "lit", so black is drawable
+  if (x < 0 || y < 0 || x >= W || y >= H) return;   // clipped to the page
+  fb[(y + oy) * FW + x + ox] = color | 0x1000000;   // high bit marks "lit", so black is drawable
 }
 
 function fillRect(x, y, w, h, color) {
@@ -101,11 +114,11 @@ function drawChange(xr, y, n) {
 /* ---------- canvas ---------- */
 
 function layoutCanvas() {
-  pitch = Math.max(2, Math.floor(Math.min(innerWidth * 0.96 / W, innerHeight * 0.94 / H)));
-  cvs.width = W * pitch;
-  cvs.height = H * pitch;
+  pitch = Math.max(2, Math.floor(Math.min(innerWidth * 0.96 / FW, innerHeight * 0.94 / FH)));
+  cvs.width = FW * pitch;
+  cvs.height = FH * pitch;
   buildGrid();
-  shown = new Uint32Array(W * H).fill(0xffffffff);   // force a full repaint
+  shown = new Uint32Array(FW * FH).fill(0xffffffff);   // force a full repaint
   render();
 }
 
@@ -121,8 +134,8 @@ function buildGrid() {
   // the whole panel grey
   const r = Math.max(0.6, pitch * 0.26);
   g.fillStyle = '#0a0a0a';
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
+  for (let y = 0; y < FH; y++) {
+    for (let x = 0; x < FW; x++) {
       g.beginPath();
       g.arc(x * pitch + pitch / 2, y * pitch + pitch / 2, r, 0, Math.PI * 2);
       g.fill();
@@ -130,8 +143,8 @@ function buildGrid() {
   }
   g.strokeStyle = 'rgba(0,0,0,0.5)';
   g.lineWidth = 1;
-  for (let x = TILE; x < W; x += TILE) { g.beginPath(); g.moveTo(x * pitch, 0); g.lineTo(x * pitch, cvs.height); g.stroke(); }
-  for (let y = TILE; y < H; y += TILE) { g.beginPath(); g.moveTo(0, y * pitch); g.lineTo(cvs.width, y * pitch); g.stroke(); }
+  for (let x = TILE; x < FW; x += TILE) { g.beginPath(); g.moveTo(x * pitch, 0); g.lineTo(x * pitch, cvs.height); g.stroke(); }
+  for (let y = TILE; y < FH; y += TILE) { g.beginPath(); g.moveTo(0, y * pitch); g.lineTo(cvs.width, y * pitch); g.stroke(); }
 }
 
 function render() {
@@ -160,7 +173,7 @@ function render() {
     ctx.shadowColor = c ? css : 'transparent';
     ctx.beginPath();
     for (const i of list) {
-      const x = i % W, y = (i / W) | 0;
+      const x = i % FW, y = (i / FW) | 0;
       const cx = x * pitch + pitch / 2, cy = y * pitch + pitch / 2;
       ctx.moveTo(cx + r, cy);
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -299,28 +312,39 @@ function drawMark(x, y, art, color) {
   });
 }
 
+// The tower uses the whole panel: rows 11 LEDs apart (room for a 9x9 team
+// logo with a gap to the next) and columns 134 wide, the logo in front.
+const T_Y0 = 24, T_PITCH = 11, T_COL_X = [0, 137], T_COL_W = 134;
+
+// teams.js draws the logos; a page left over from before it existed doesn't
+// load it, and then the colour bars stand in
+function teamLogoDrawn(team, x, y) {
+  return typeof drawTeamLogo === 'function' && drawTeamLogo(team, x, y);
+}
+
 function drawTowerRow(t, r, i, field, index) {
-  const x0 = COL_X[i < ROWS ? 0 : 1];
-  const y = ROW_Y0 + (i % ROWS) * ROW_PITCH;
+  const x0 = T_COL_X[i < ROWS ? 0 : 1];
+  const y = T_Y0 + (i % ROWS) * T_PITCH;   // the text's top row; the logo starts one above
   const dim = r.out || isOut(t, r);
-  fillRect(x0, y, 2, 7, dim ? C.faint : hex(r.colour));
-  drawRight(x0 + 15, y, orIf(r.pos, '-'), dim ? C.dim : C.text);
-  drawText(x0 + 22, y, r.tla, dim ? C.dim : (r.fastest ? C.purple : C.text));
+  // the team's logo, or (no logo for the team, MotoGP) its colour bar
+  if (dim || !teamLogoDrawn(r.team, x0, y - 1)) fillRect(x0 + 3, y, 2, 7, dim ? C.faint : hex(r.colour));
+  drawRight(x0 + 23, y, orIf(r.pos, '-'), dim ? C.dim : C.text);
+  drawText(x0 + 30, y, r.tla, dim ? C.dim : (r.fastest ? C.purple : C.text));
   // stewards first (a penalty over an investigation), then the fastest lap
-  if (r.mark === 'pen') drawMark(x0 + 16, y, MARKS.inv, C.red);
-  else if (r.mark === 'inv') drawMark(x0 + 16, y, MARKS.inv, C.yellow);
-  else if (r.fastest && !dim) drawMark(x0 + 16, y, MARKS.fast, C.purple);
+  if (r.mark === 'pen') drawMark(x0 + 24, y, MARKS.inv, C.red);
+  else if (r.mark === 'inv') drawMark(x0 + 24, y, MARKS.inv, C.yellow);
+  else if (r.fastest && !dim) drawMark(x0 + 24, y, MARKS.fast, C.purple);
   const [v, col] = rowValue(t, r, field, index);
-  drawRight(x0 + 93, y, fit(v, 8), col);
+  drawRight(x0 + 101, y, fit(v, 8), col);
   if (r.tyre) {
-    drawText(x0 + 100, y, r.tyre, dim ? C.dim : (TYRE[r.tyre] || C.text));
-    if (r.tyre_laps != null) drawRight(x0 + 117, y, fit(r.tyre_laps, 2), C.dim);
+    drawText(x0 + 108, y, r.tyre, dim ? C.dim : (TYRE[r.tyre] || C.text));
+    if (r.tyre_laps != null) drawRight(x0 + 125, y, fit(r.tyre_laps, 2), C.dim);
   } else if (r.number) {
-    drawRight(x0 + 117, y, fit(r.number, 2), C.dim);   // MotoGP: no tyres in its feed, so the bike's number
+    drawRight(x0 + 125, y, fit(r.number, 2), C.dim);   // MotoGP: no tyres in its feed, so the bike's number
   }
   // pit column: P in the pit lane, E on the way out
-  if (!dim && r.in_pit) drawText(x0 + 121, y, 'P', C.cyan);
-  else if (!dim && r.pit_out) drawText(x0 + 121, y, 'E', C.green);
+  if (!dim && r.in_pit) drawText(x0 + 129, y, 'P', C.cyan);
+  else if (!dim && r.pit_out) drawText(x0 + 129, y, 'E', C.green);
 }
 
 // Qualifying knockout lines: Q1 drops the bottom half of the cars past ten
@@ -336,14 +360,15 @@ function drawCutLines(t) {
     const after = cuts[p - 1];   // the line goes under this position
     if (after < 1 || after >= Math.min(n, ROWS * 2)) continue;
     const i = after - 1;
-    const x0 = COL_X[i < ROWS ? 0 : 1];
-    const y = ROW_Y0 + (i % ROWS) * ROW_PITCH + 8;   // in the gap under the row
-    fillRect(x0, y, 126, 1, p === t.part ? C.red : C.faint);
+    const x0 = T_COL_X[i < ROWS ? 0 : 1];
+    const y = T_Y0 + (i % ROWS) * T_PITCH + 8;   // in the gap under the row
+    fillRect(x0, y, T_COL_W, 1, p === t.part ? C.red : C.faint);
   }
 }
 
 function buildTimingFrame(data, fieldIdx, rcIdx) {
   const t = data.timing;
+  page(true);
   clear();
 
   // header: where and what, then laps or the session clock
@@ -376,14 +401,14 @@ function buildTimingFrame(data, fieldIdx, rcIdx) {
   drawCutLines(t);
 
   // footer: race control, or the weather when race control has nothing to say
-  hLine(133, C.faint);
+  hLine(H - 11, C.faint);
   const rc = t.race_control.length ? t.race_control[t.race_control.length - 1] : null;
   if (rc && rc.text) {
-    const chunks = chunk(rc.text.toUpperCase(), 42);
-    drawText(0, 135, chunks[rcIdx % chunks.length], rcColour(rc));
+    const chunks = chunk(rc.text.toUpperCase(), Math.floor(W / CHAR_W));
+    drawText(0, H - 9, chunks[rcIdx % chunks.length], rcColour(rc));
   } else if (t.weather.air) {
     const w = t.weather;
-    drawText(0, 135, `AIR ${Math.round(w.air)}C  TRACK ${Math.round(w.track)}C${w.rain ? '  RAIN' : ''}`, C.dim);
+    drawText(0, H - 9, `AIR ${Math.round(w.air)}C  TRACK ${Math.round(w.track)}C${w.rain ? '  RAIN' : ''}`, C.dim);
   }
 }
 
@@ -740,14 +765,15 @@ function carMapDue(t) {
 
 function buildCarMapFrame(data) {
   const t = data.timing;
+  page(true);
   clear();
   drawText(0, 1, fit(`${t.meeting} ${t.session}`, 30), C.text);
   if (t.type === 'Race' && t.laps) drawRight(W - 1, 1, `LAP ${orIf(t.lap, 0)}/${t.laps}`, C.amber);
   else if (remainingNow() != null) drawRight(W - 1, 1, fmtClock(remainingNow()), C.amber);
   hLine(10, C.faint);
 
-  const at = drawMap(t.map, 2, 13, 180, 129, C.faint);
-  const startBox = drawStartLine(at, 2, 13, 180, 129);
+  const at = drawMap(t.map, 2, 13, 188, 139, C.faint);
+  const startBox = drawStartLine(at, 2, 13, 188, 139);
   const onTrack = t.rows.filter(r => r.lap_pos != null && !r.in_pit && !isOut(t, r) && !r.out);
   // back markers first, so the leaders are drawn on top
   onTrack.slice().reverse().forEach(r => {
@@ -758,13 +784,13 @@ function buildCarMapFrame(data) {
 
   // the order down the side, top ten
   t.rows.slice(0, 10).forEach((r, i) => {
-    const y = 14 + i * 10;
-    fillRect(190, y, 2, 7, hex(r.colour));
-    drawRight(205, y, orIf(r.pos, '-'), C.dim);
-    drawText(211, y, r.tla, r.in_pit ? C.cyan : i === 0 ? C.amber : C.text);
+    const y = 15 + i * T_PITCH;
+    if (!teamLogoDrawn(r.team, 198, y - 1)) fillRect(201, y, 2, 7, hex(r.colour));
+    drawRight(221, y, orIf(r.pos, '-'), C.dim);
+    drawText(227, y, r.tla, r.in_pit ? C.cyan : i === 0 ? C.amber : C.text);
   });
   const pit = t.rows.filter(r => r.in_pit && !isOut(t, r)).length;
-  if (pit) drawRight(W - 1, 135, `${pit} IN PIT`, C.cyan);
+  if (pit) drawRight(W - 1, H - 9, `${pit} IN PIT`, C.cyan);
 }
 
 function buildTrackFrame(idle) {
@@ -936,10 +962,19 @@ const FLAG_ALERT = {
   green: { lines: ['GREEN FLAG'], colour: C.green, note: 'TRACK CLEAR' },
 };
 
+// A band across the top of an alert (h LEDs of the page) and, given, one
+// across the bottom, both run out to the panel's edges past the page.
+function edgeBands(top, bottom, draw) {
+  const padTop = (FH - PAGE_H) >> 1, padBottom = FH - PAGE_H - padTop;
+  page(true);
+  draw(0, top + padTop);
+  if (bottom) draw(FH - bottom - padBottom, bottom + padBottom);
+  page(false);
+}
+
 // solid bands top and bottom: as loud as a full fill, a third of the LEDs
 function bands(colour) {
-  fillRect(0, 0, W, 22, colour);
-  fillRect(0, H - 22, W, 22, colour);
+  edgeBands(22, 22, (y, h) => fillRect(0, y, W, h, colour));
 }
 
 function chequer(y0, h) {
@@ -957,14 +992,14 @@ function drawLine(y, parts, scale = 1) {
 function buildAlertFrame(e) {
   clear();
   if (e.kind === 'overtake') {
-    fillRect(0, 0, W, 20, C.amber);
+    edgeBands(20, 0, (y, h) => fillRect(0, y, W, h, C.amber));
     drawCentered(3, 'OVERTAKE', C.black, 2);
     drawCentered(34, e.tla, hex(e.colour), 4);
     drawCentered(76, `P${e.pos}`, C.text, 2);
     drawLine(102, [['PASSES ', C.dim], [e.passed, hex(e.passed_colour)]], 2);
     if (e.lap) drawCentered(134, `LAP ${e.lap}`, C.dim);
   } else if (e.kind === 'battle') {
-    fillRect(0, 0, W, 20, C.cyan);
+    edgeBands(20, 0, (y, h) => fillRect(0, y, W, h, C.cyan));
     drawCentered(3, `BATTLE FOR P${e.pos}`, C.black, 2);
     const y = 42;
     drawText(Math.round(64 - textW(e.ahead, 4) / 2), y, e.ahead, hex(e.ahead_colour), 4);
@@ -979,8 +1014,7 @@ function buildAlertFrame(e) {
     f.lines.forEach((l, i) => drawCentered(top + i * 32, l, f.colour, 3));
     if (f.note) drawCentered(98, f.note, C.text);
   } else if (e.kind === 'chequered') {
-    chequer(0, 24);
-    chequer(H - 24, 24);
+    edgeBands(24, 24, chequer);
     drawCentered(36, 'CHEQUERED FLAG', C.text, 2);
     if (e.tla) {
       if (e.race) drawLine(68, [[e.tla, hex(e.colour)], [' WINS', C.text]], 3);
@@ -1044,7 +1078,8 @@ async function poll() {
     const next = await res.json();
     // a cast page never reloads on its own; pick up a new build when it lands
     if (next.build) {
-      if (build && next.build !== build) { location.reload(); return; }
+      // a new address, so the page itself can't come from the browser's cache
+      if (build && next.build !== build) { location.replace(location.pathname + '?build=' + next.build); return; }
       build = next.build;
     }
     data = next;
@@ -1069,6 +1104,7 @@ function tick() {
 }
 
 function paint() {
+  page(false);   // the tower and the car map take the whole panel themselves
   if (linkDown && !data) buildMessageFrame(['NO LINK', 'backend down']);
   else if (!data) buildMessageFrame(['...']);
   else if (linkDown) buildMessageFrame(['NO LINK', 'backend down']);

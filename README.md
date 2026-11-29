@@ -48,8 +48,8 @@ standings, the last result, MotoGP and on this day.*
 | **Constructors,** with each team's home | **The last race's result** |
 | ![on this day](img/today.png) | ![the day's story](img/story.png) |
 | **On this day** in F1 | **The day's story,** from Wikipedia |
-| ![MotoGP timing](img/motogp-timing.png) | ![next MotoGP round](img/motogp-next.png) |
-| **MotoGP** too: its own timing tower | **MotoGP between sessions:** the next round, standings, the latest result |
+| ![MotoGP timing](img/motogp-timing.png) | ![latest MotoGP result](img/motogp-result.png) |
+| **MotoGP** too: its own timing tower | **MotoGP between sessions:** the latest result, standings, and the next round as it nears |
 | ![MotoGP standings](img/motogp-standings.png) | ![on a TV](img/tv.jpg) |
 | **MotoGP standings,** with places gained at the last race or sprint | **On a real TV,** cast from a Chromecast |
 
@@ -60,7 +60,9 @@ standings, the last result, MotoGP and on this day.*
 **During a session** (from 15 minutes before it starts until 90 minutes after
 a race ends, or 30 minutes after practice or qualifying):
 
-- the running order in two columns of eleven, each car with its team colour
+- the running order in two columns of eleven, each car with its team's logo
+  in front: 9x9 LED marks drawn for the panel (MotoGP riders get their team
+  colour)
 - a value column that cycles every 8 s: interval, gap to the leader, last
   lap and places gained or lost since the start in a race; best lap and gap
   in practice and qualifying
@@ -68,10 +70,10 @@ a race ends, or 30 minutes after practice or qualifying):
   pit lane, `E` on the way out. In practice and qualifying, and after the
   flag, a car in the pits keeps its time; in a running race a stop takes the
   value column (`IN PIT` / `PIT EXIT`). `STOPPED` and `OUT` always do
-- fastest lap holder in purple, with a clock beside the position; knocked-out
-  qualifiers dimmed
-- the stewards, from race control's messages: a yellow `!` beside a car under
-  investigation, a red one for a penalty not yet served
+- fastest lap holder in purple, with a clock between position and name;
+  knocked-out qualifiers dimmed
+- the stewards, from race control's messages: a yellow `!` in the same place
+  for a car under investigation, a red one for a penalty not yet served
 - in qualifying, a red line above the drop zone of the part being run (under
   P16 in Q1 with 22 cars, under P10 in Q2), and a grey one where Q1 cut
 - laps (race) or session clock (practice, qualifying); before the session,
@@ -82,12 +84,14 @@ a race ends, or 30 minutes after practice or qualifying):
 - the latest race control message along the bottom, or the weather
 - every 20 s, for 5 s, **the car map**: the track with every car on it as a
   dot in its team colour, labelled with its code (labels never overlap; in a
-  tight pack the cars behind go without), the top ten down the side, the
+  tight pack the cars behind go without), the top ten down the side with
+  their logos, the
   number in the pits, and the start/finish line with an arrow for the
   direction of travel. F1's car positions need an F1 TV login, so the dots
   come from the mini-sectors each car has passed this lap, which the free
-  feed does carry: about one every 200 m, so each dot is within a corner or
-  so of the real car
+  feed does carry: about one every 200 m. Between them each car is moved on
+  at the pace of its last lap, so cars sharing a mini-sector spread out, and
+  each dot is within a corner or so of the real car
 
 **Full-screen alerts** take over for 6 s when something happens:
 
