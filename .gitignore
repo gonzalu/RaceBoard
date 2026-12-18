@@ -4,6 +4,8 @@ __pycache__/
 
 # Your settings. Copy raceboard.env.example.
 raceboard.env
+raceboard.env.new
+raceboard.env.bak*
 
 # Recorded live timing sessions and sample snapshots. F1's data, not ours to
 # republish, and they grow by a few MB per session.

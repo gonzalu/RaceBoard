@@ -268,6 +268,46 @@ sudo systemctl daemon-reload && sudo systemctl restart raceboard
 Your `raceboard.env` and recordings are untouched. Screens already showing the
 board reload themselves.
 
+### Bringing your settings up to date
+
+You don't have to: a setting that isn't in your `raceboard.env` uses its
+default, so an old file keeps working after an update. But new versions add
+settings, and `raceboard.env.example` explains each one. To get the new file
+with your own values already filled in:
+
+**1. Build the merged file.** This takes the new example and puts every setting
+you have switched on in its place:
+
+```bash
+cd ~/RaceBoard
+awk -F= '
+  NR == FNR { if (/^[A-Z0-9_]+=/) mine[$1] = $0; next }
+  { key = $1; sub(/^#/, "", key) }
+  /^#?[A-Z0-9_]+=/ && key in mine { print mine[key]; delete mine[key]; next }
+  { print }
+  END { for (key in mine) print mine[key] }
+' raceboard.env raceboard.env.example > raceboard.env.new
+```
+
+**2. Check it.** Only your own settings should differ from the example:
+
+```bash
+diff raceboard.env.example raceboard.env.new
+```
+
+To turn on something new, edit `raceboard.env.new` now.
+
+**3. Swap it in,** keeping a dated backup of the old one:
+
+```bash
+cp raceboard.env raceboard.env.bak_$(date +%Y%m%d_%H%M%S)
+mv raceboard.env.new raceboard.env
+sudo systemctl restart raceboard
+```
+
+A setting of yours that the example no longer has is kept at the end of the
+file. Comments you wrote yourself aren't carried over; they're in the backup.
+
 ## Getting it onto a TV
 
 ### Option A: Chromecast
