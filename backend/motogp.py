@@ -6,7 +6,8 @@ the one motogp.com runs on. No key, no login:
 - live timing: /timing-gateway/livetiming-lite, polled every few seconds
   while a MotoGP session is on. It carries positions, lap times, gaps, team
   colours and who's in the pits; no flags, race control or tyres;
-- standings and results: /results/...
+- results: /results/..., and the riders' standings from its v2, which
+  replaced v1's in 2026;
 
 F1 comes first: the MotoGP tower only shows when no F1 session is on. The
 feed switches between Moto3, Moto2 and MotoGP through the day; only MotoGP
@@ -28,6 +29,7 @@ from . import config
 log = logging.getLogger("raceboard.motogp")
 
 API = "https://api.motogp.pulselive.com/motogp/v1"
+STANDINGS = "https://api.motogp.pulselive.com/motogp/v2/results/world-standings"
 HEADERS = {"User-Agent": "RaceBoard (https://github.com/gonzalu/RaceBoard)"}
 DATA = Path(__file__).resolve().parent.parent / "data"
 CACHE = DATA / "motogp.json"
@@ -176,54 +178,84 @@ def _windows(now):
 
 # ---- standings and the latest result ----
 
+async def _get(c, url, **params):
+    r = await c.get(url, params=params)
+    r.raise_for_status()
+    return r.json()
+
+
 async def _results(c):
-    seasons = (await c.get(f"{API}/results/seasons")).json()
+    seasons = await _get(c, f"{API}/results/seasons")
     season = next((s for s in seasons if s.get("current")), None)
     if not season:
         return
-    cats = (await c.get(f"{API}/results/categories", params={"seasonUuid": season["id"]})).json()
+    # The API moves on to the new season within days of the last race. Until
+    # that has a result, show how the one before it ended.
+    before = max((s for s in seasons if s["year"] < season["year"]), key=lambda s: s["year"], default=None)
+    for s in (season, before):
+        if s and await _season_results(c, s):
+            return
+
+
+async def _season_results(c, season):
+    """Fetch a season's latest result and standings; False if it has none yet."""
+    cats = await _get(c, f"{API}/results/categories", seasonUuid=season["id"])
     cat = next((x["id"] for x in cats if x.get("legacy_id") == 3), None)
     if not cat:
-        return
-    events = (await c.get(f"{API}/results/events", params={"seasonUuid": season["id"]})).json()
+        return False
+    events = await _get(c, f"{API}/results/events", seasonUuid=season["id"])
     events = sorted((e for e in events if not e.get("test") and e.get("status") in ("FINISHED", "CURRENT")),
                     key=lambda e: e.get("date_start") or "", reverse=True)
 
-    st = (await c.get(f"{API}/results/standings",
-                      params={"seasonUuid": season["id"], "categoryUuid": cat})).json()
-    st = st.get("classification") or []
-    _d["codes"] = _codes([(x["rider"].get("legacy_id"), *_split(x["rider"].get("full_name"))) for x in st])
-
-    # The latest round with a race or sprint run: its result, and what it
-    # changed in the standings.
-    result, gained, rounds = None, {}, 0
-    for e in events:
-        sess = (await c.get(f"{API}/results/sessions",
-                            params={"eventUuid": e["id"], "categoryUuid": cat})).json()
+    # The latest round with a race or sprint run
+    for event in events:
+        sess = await _get(c, f"{API}/results/sessions", eventUuid=event["id"], categoryUuid=cat)
         done = {s["type"]: s for s in sess if isinstance(s, dict) and s.get("status") == "FINISHED"}
-        if not ("RAC" in done or "SPR" in done):
-            continue
-        rows_by_type = {}
-        for typ in ("SPR", "RAC"):
-            if typ in done:
-                cl = (await c.get(f"{API}/results/session/{done[typ]['id']}/classification",
-                                  params={"test": "false"})).json()
-                rows_by_type[typ] = cl.get("classification") or []
-        typ = "RAC" if "RAC" in rows_by_type else "SPR"
-        name = (e.get("additional_name") or e.get("name") or "").strip().upper()
-        result = {"name": f"{name} {'GP' if typ == 'RAC' else 'SPRINT'}", "rows": [_result_row(x) for x in rows_by_type[typ]]}
-        round_pts = {}
-        for rows in rows_by_type.values():
-            for x in rows:
-                rid = x["rider"].get("legacy_id")
-                round_pts[rid] = round_pts.get(rid, 0) + (x.get("points") or 0)
-        before = sorted(st, key=lambda x: -((x.get("points") or 0) - round_pts.get(x["rider"].get("legacy_id"), 0)))
-        bpos = {x["rider"].get("legacy_id"): i + 1 for i, x in enumerate(before)}
-        gained = {rid: bpos[rid] - i for rid, i in
-                  ((x["rider"].get("legacy_id"), x.get("position") or 0) for x in st) if rid in bpos and i}
-        break
-    rounds = sum(1 for e in _d["calendar"] if datetime.fromisoformat(e["sessions"][-1]["end"]) < datetime.now(timezone.utc))
-    if result and result["name"].endswith("SPRINT"):
+        if "RAC" in done or "SPR" in done:
+            break
+    else:
+        return False
+
+    # Standings that fail to load leave the last good ones up, and don't stop
+    # the result.
+    st = None
+    try:
+        st = (await _get(c, STANDINGS, season=season["id"], category=cat, type="rider"))["classification"]["rider"]
+        _d["codes"] = _codes([(x["rider"].get("legacy_id"), *_split(x["rider"].get("full_name"))) for x in st])
+    except Exception as ex:   # noqa: BLE001
+        log.warning("motogp: standings: %s: %s", type(ex).__name__, ex)
+
+    rows_by_type = {}
+    for typ in ("SPR", "RAC"):
+        if typ in done:
+            cl = await _get(c, f"{API}/results/session/{done[typ]['id']}/classification", test="false")
+            rows_by_type[typ] = cl.get("classification") or []
+    typ = "RAC" if "RAC" in rows_by_type else "SPR"
+    name = (event.get("additional_name") or event.get("name") or "").strip().upper()
+    _d["result"] = {"name": f"{name} {'GP' if typ == 'RAC' else 'SPRINT'}",
+                    "rows": [_result_row(x) for x in rows_by_type[typ]]}
+    if st:
+        _standings(st, rows_by_type, season["year"], len(events))
+    _save()
+    return True
+
+
+def _standings(st, rows_by_type, year, run):
+    """Keep the standings, with the places the latest round changed."""
+    round_pts = {}
+    for rows in rows_by_type.values():
+        for x in rows:
+            rid = x["rider"].get("legacy_id")
+            round_pts[rid] = round_pts.get(rid, 0) + (x.get("points") or 0)
+    before = sorted(st, key=lambda x: -((x.get("points") or 0) - round_pts.get(x["rider"].get("legacy_id"), 0)))
+    bpos = {x["rider"].get("legacy_id"): i + 1 for i, x in enumerate(before)}
+    gained = {rid: bpos[rid] - i for rid, i in
+              ((x["rider"].get("legacy_id"), x.get("position") or 0) for x in st) if rid in bpos and i}
+
+    ends = [datetime.fromisoformat(e["sessions"][-1]["end"]) for e in _d["calendar"] if e["season"] == year]
+    # from January the calendar has only the new season: last season's rounds are all run
+    rounds = sum(1 for end in ends if end < datetime.now(timezone.utc)) if ends else run
+    if "RAC" not in rows_by_type:
         rounds = f"{rounds + 1} SPRINT"   # a weekend under way: its sprint is already counted
 
     _d["standings"] = [{
@@ -231,12 +263,10 @@ async def _results(c):
         "code": _code(x["rider"].get("legacy_id"), *_split(x["rider"].get("full_name"))),
         "flag": ((x["rider"].get("country") or {}).get("iso") or "").lower() or None,
         "points": str(int(x.get("points") or 0)),
-        "colour": _colour((x.get("team") or {}).get("name"), (x.get("constructor") or {}).get("name")),
+        "colour": _colour(x.get("team_name"), (x.get("constructor") or {}).get("name")),
         "change": gained.get(x["rider"].get("legacy_id"), 0),
     } for x in st if x.get("position")]
     _d["standings_round"] = rounds or None
-    _d["result"] = result
-    _save()
 
 
 def _result_row(x):
@@ -314,6 +344,29 @@ async def _replay():
         _live["latest"] = m["d"]
 
 
+async def _refresh(c):
+    """The calendar, then the results. Either can fail without stopping the
+    other, or the live timing; returns the seconds until the next refresh."""
+    ok = True
+    try:
+        year = datetime.now(timezone.utc).year
+        cal = await _calendar(c, year)
+        if not any(datetime.fromisoformat(s["end"]) > datetime.now(timezone.utc)
+                   for e in cal for s in e["sessions"]):
+            cal += await _calendar(c, year + 1)   # the season's over: look ahead
+        _d["calendar"] = cal
+        _save()
+    except Exception as ex:   # noqa: BLE001 - keep the last good data
+        log.warning("motogp: calendar: %s: %s", type(ex).__name__, ex)
+        ok = False
+    try:
+        await _results(c)
+    except Exception as ex:   # noqa: BLE001
+        log.warning("motogp: results: %s: %s", type(ex).__name__, ex)
+        ok = False
+    return CALENDAR_S if ok else 300 if _d["calendar"] else 60
+
+
 async def run():
     if not config.MOTOGP:
         return
@@ -324,14 +377,7 @@ async def run():
         while True:
             try:
                 if time.monotonic() >= next_slow:
-                    year = datetime.now(timezone.utc).year
-                    cal = await _calendar(c, year)
-                    if not any(datetime.fromisoformat(s["end"]) > datetime.now(timezone.utc)
-                               for e in cal for s in e["sessions"]):
-                        cal += await _calendar(c, year + 1)   # the season's over: look ahead
-                    _d["calendar"] = cal
-                    await _results(c)
-                    next_slow = time.monotonic() + CALENDAR_S
+                    next_slow = time.monotonic() + await _refresh(c)
                 wins = _windows(datetime.now(timezone.utc))
                 if wins and not config.MOTOGP_REPLAY:
                     r = await c.get(f"{API}/timing-gateway/livetiming-lite")
