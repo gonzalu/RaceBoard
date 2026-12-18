@@ -8,7 +8,9 @@ which picks up each new winner.
 import asyncio
 import json
 import logging
+import math
 import time
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -21,7 +23,15 @@ MAX_AGE_S = 7 * 24 * 3600
 PAGE = 100
 VERSION = 2   # bump when the fields kept per race change, to fetch again
 
+# The first season of each track's current layout, where an older, shorter or
+# faster one would otherwise hold the lap record. Jolpica has fastest laps
+# from 2004 on.
+LAYOUT_SINCE = {"bahrain": 2005, "catalunya": 2007, "silverstone": 2010, "spa": 2007,
+                "albert_park": 2022, "yas_marina": 2021}
+OTHER_LAYOUT = {"Sakhir Grand Prix"}   # 2020, on Bahrain's short outer circuit
+
 _races = []
+_records = {}   # circuitId -> (races held there when fetched, record or None)
 
 
 def _code(driver):
@@ -90,6 +100,51 @@ def at_circuit(circuit_id):
         "most_wins": {"driver": top[0].upper(), "wins": top[1]} if top else None,
         "recent": [{"season": r["season"], "code": r["code"], "team": r["team"]} for r in here[-5:][::-1]],
     }
+
+
+def _name(driver):
+    """A surname the panel's plain ASCII font can draw."""
+    name = driver["familyName"].replace("Pablo Montoya", "Montoya")
+    return unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().upper()
+
+
+def _lap_s(text):
+    m, _, s = text.rpartition(":")
+    return int(m or 0) * 60 + float(s)
+
+
+async def fetch_record(c, circuit_id):
+    """The fastest race lap on this track's current layout, kept until the next race there."""
+    held = sum(r["circuitId"] == circuit_id for r in _races)
+    if circuit_id in _records and _records[circuit_id][0] == held:
+        return
+    r = await c.get(f"{config.JOLPICA}/circuits/{circuit_id}/fastest/1/results.json", params={"limit": PAGE})
+    r.raise_for_status()
+    best = None
+    for race in r.json()["MRData"]["RaceTable"]["Races"]:
+        x = race["Results"][0]
+        lap = ((x.get("FastestLap") or {}).get("Time") or {}).get("time")
+        season = int(race["season"])
+        if not lap or race["raceName"] in OTHER_LAYOUT or season < LAYOUT_SINCE.get(circuit_id, 0):
+            continue
+        if not best or _lap_s(lap) < _lap_s(best["time"]):
+            best = {"time": lap, "driver": _name(x["Driver"]), "season": season,
+                    "team": x["Constructor"]["constructorId"]}
+    _records[circuit_id] = (held, best)
+
+
+def facts(circuit_id, length_m):
+    """The track in numbers: laps, distance, lap record, last winner."""
+    out = {"record": _records.get(circuit_id, (0, None))[1]}
+    if length_m:
+        # the rule for a Grand Prix: the fewest laps to pass 305 km, 260 in Monaco
+        out["length_m"] = length_m
+        out["laps"] = math.ceil((260000 if circuit_id == "monaco" else 305000) / length_m)
+    here = [r for r in _races if r["circuitId"] == circuit_id]
+    if here:
+        w = here[-1]
+        out["winner"] = {"driver": _name({"familyName": w["driver"]}), "season": w["season"], "team": w["team"]}
+    return out if len(out) > 1 or out["record"] else None
 
 
 def races():

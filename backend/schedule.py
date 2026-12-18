@@ -18,6 +18,7 @@ log = logging.getLogger("raceboard.schedule")
 
 REFRESH_S = 30 * 60
 OPEN_METEO = "https://api.open-meteo.com/v1/forecast"
+ESPN = "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard"
 FORECAST_DAYS = 14   # Open-Meteo forecasts about two weeks ahead
 
 # Jolpica's constructorId -> livery colour. The live feed carries its own
@@ -33,6 +34,18 @@ SESSION_KEYS = [
     ("FirstPractice", "FP1"), ("SecondPractice", "FP2"), ("ThirdPractice", "FP3"),
     ("SprintQualifying", "SQ"), ("Sprint", "SPRINT"), ("Qualifying", "QUALI"),
 ]
+
+# Over the winter Jolpica can go weeks without the new calendar; ESPN has it
+# as soon as it's announced. Its city for each race -> Jolpica's circuit and
+# the race's name without the sponsor ESPN puts in front.
+ESPN_CITY = {
+    "Sakhir": ("bahrain", "Bahrain"), "Jeddah": ("jeddah", "Saudi Arabian"),
+    "Melbourne": ("albert_park", "Australian"), "Suzuka": ("suzuka", "Japanese"),
+    "Shanghai": ("shanghai", "Chinese"), "Florida": ("miami", "Miami"),
+    "Montreal": ("villeneuve", "Canadian"), "Monte Carlo": ("monaco", "Monaco"),
+}
+ESPN_SESSIONS = {"FP1": "FP1", "FP2": "FP2", "FP3": "FP3", "SS": "SQ", "SR": "SPRINT",
+                 "Qual": "QUALI", "Race": "RACE"}
 
 # Team names are long and the panel is not; these fit a narrow column.
 TEAM_SHORT = {
@@ -75,9 +88,37 @@ def _colour(cid):
 
 
 async def _get(c, path):
+    await asyncio.sleep(0.4)   # Jolpica allows four requests a second
     r = await c.get(f"{config.JOLPICA}/{path}")
     r.raise_for_status()
     return r.json()["MRData"]
+
+
+async def _winter_next(c):
+    """The new season's first race from ESPN, in Jolpica's shape."""
+    now = datetime.now(timezone.utc)
+    for year in (now.year, now.year + 1):
+        r = await c.get(ESPN, params={"dates": year})
+        r.raise_for_status()
+        for rnd, e in enumerate(r.json().get("events") or [], 1):
+            sessions = sorted(({"name": ESPN_SESSIONS[k], "utc": _espn_utc(s["date"])}
+                               for s in e["competitions"]
+                               for k in [(s.get("type") or {}).get("abbreviation")] if k in ESPN_SESSIONS),
+                              key=lambda s: s["utc"])
+            if not sessions or datetime.fromisoformat(sessions[-1]["utc"]) < now:
+                continue
+            city = ((e.get("circuit") or {}).get("address") or {}).get("city")
+            if city not in ESPN_CITY:
+                return []
+            cid, gp = ESPN_CITY[city]
+            circuit = (await _get(c, f"circuits/{cid}.json"))["CircuitTable"]["Circuits"][0]
+            return [{"season": str(year), "round": str(rnd), "raceName": f"{gp} Grand Prix",
+                     "Circuit": circuit, "date": sessions[-1]["utc"][:10], "sessions": sessions}]
+    return []
+
+
+def _espn_utc(text):
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).isoformat()
 
 
 async def refresh(c):
@@ -87,6 +128,11 @@ async def refresh(c):
         # off-season: Jolpica has no "next" until the new calendar is loaded
         nxt = await _get(c, f"{datetime.now(timezone.utc).year + 1}.json")
         races = nxt["RaceTable"]["Races"][:1]
+    if not races:
+        try:
+            races = await _winter_next(c)
+        except Exception as e:   # noqa: BLE001 - the standings and results still show
+            log.warning("winter calendar: %s: %s", type(e).__name__, e)
     if races:
         r = races[0]
         loc = r["Circuit"]["Location"]
@@ -99,7 +145,7 @@ async def refresh(c):
             "flag": flags.country(loc["country"]),
             "date": r["date"],
             "lat": float(loc["lat"]), "long": float(loc["long"]),
-            "sessions": _race_sessions(r),
+            "sessions": r.get("sessions") or _race_sessions(r),
         }
         _data["quali"] = await _quali(c, r["season"], r["round"])
         _data["sprint"] = await _sprint(c, r["season"], r["round"]) if r.get("Sprint") else None
@@ -135,13 +181,15 @@ async def refresh(c):
     last = (await _get(c, "current/last/results.json"))["RaceTable"]["Races"]
     if last:
         r = last[0]
+        full = max((int(x.get("laps") or 0) for x in r["Results"]), default=0)
         _data["last"] = {
             "name": r["raceName"], "round": r["round"],
             "results": [{
                 "pos": int(x["position"]),
                 "code": x["Driver"].get("code") or x["Driver"]["familyName"][:3].upper(),
                 "flag": flags.nation(x["Driver"].get("nationality")),
-                "result": _result_text(x),
+                "result": _result_text(x, full),
+                "gained": _gained(x),
                 "colour": _colour(x["Constructor"]["constructorId"]),
             } for x in r["Results"]],
         }
@@ -190,11 +238,12 @@ async def _sprint(c, season, rnd):
     races = (await _get(c, f"{season}/{rnd}/sprint.json"))["RaceTable"]["Races"]
     if not races:
         return None
+    full = max((int(x.get("laps") or 0) for x in races[0]["SprintResults"]), default=0)
     return [{
         "pos": int(x["position"]),
         "code": x["Driver"].get("code") or x["Driver"]["familyName"][:3].upper(),
         "flag": flags.nation(x["Driver"].get("nationality")),
-        "result": _result_text(x),
+        "result": _result_text(x, full),
         "points": float(x.get("points") or 0),
         "colour": _colour(x["Constructor"]["constructorId"]),
     } for x in races[0]["SprintResults"]]
@@ -225,9 +274,20 @@ async def _forecast(c, loc, race_day):
         return None
 
 
-def _result_text(x):
+def _gained(x):
+    """Places made or lost since the start; 0 for a pit lane start or a car that didn't finish."""
+    grid, pos = int(x.get("grid") or 0), int(x["position"])
+    return grid - pos if grid and str(x.get("positionText", "")).isdigit() else 0
+
+
+def _result_text(x, full=0):
+    """The gap to the winner; full is the laps the winner did."""
     if x.get("position") == "1" and x.get("Time"):
         return "WINNER"
+    # a lapped car comes with a time too, counted from when it took the flag
+    if x.get("status") == "Lapped":
+        n = max(1, full - int(x.get("laps") or 0))
+        return f"+{n} LAP" + ("S" if n != 1 else "")
     if x.get("Time", {}).get("time"):
         return x["Time"]["time"]
     status = x.get("status", "")
@@ -256,6 +316,10 @@ async def run():
                         await circuits.refresh(c, nxt["circuitId"])
                     except Exception as e:   # noqa: BLE001 - the geojson outline stands in
                         log.warning("circuits: %s: %s", type(e).__name__, e)
+                    try:
+                        await history.fetch_record(c, nxt["circuitId"])
+                    except Exception as e:   # noqa: BLE001 - the facts page goes without it
+                        log.warning("lap record: %s: %s", type(e).__name__, e)
                 await asyncio.sleep(REFRESH_S)
             except asyncio.CancelledError:
                 raise

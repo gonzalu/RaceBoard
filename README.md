@@ -44,6 +44,8 @@ standings, the last result, MotoGP and on this day.*
 | **Alerts** take over for overtakes, battles and flags | **The next race:** countdown and the weekend in your time zone |
 | ![track page](img/track.png) | ![driver standings](img/drivers.png) |
 | **The track,** turned as F1 TV shows it, in sectors, with the start line and direction | **Driver standings,** with each driver's flag |
+| ![track facts](img/facts.png) | ![big text timing](img/big-text.png) |
+| **Track facts:** laps, distance and the lap record | **Big text,** if you want it, with your favourite driver always on screen |
 | ![constructor standings](img/teams.png) | ![last result](img/result.png) |
 | **Constructors,** with each team's home | **The last race's result** |
 | ![on this day](img/today.png) | ![the day's story](img/story.png) |
@@ -81,6 +83,8 @@ a race ends, or 30 minutes after practice or qualifying):
 - track status: green, yellow, safety car, VSC, red flag and chequered flag
   fill the whole band. A red flag stays up until the session restarts, and
   the clock follows F1's own, extensions included
+- `OVERTAKE OFF` in a race while race control has overtake mode disabled, and
+  `START DELAYED` when it announces that
 - the latest race control message along the bottom, or the weather
 - every 20 s, for 5 s, **the car map**: the track with every car on it as a
   dot in its team colour, labelled with its code (labels never overlap; in a
@@ -118,15 +122,27 @@ a false one.
   direction of travel, and its length, when it first held a
   Grand Prix, who has won there most, the last winners, and the weekend
   forecast once it's within two weeks
+- the track in numbers: length, laps, race distance, the lap record on its
+  current layout and who set it, and the last winner
 - on a sprint weekend, the sprint's result, with the points scored
 - qualifying, from when it's run until the race
 - driver and constructor standings, with places gained or lost at the last
   round
-- the last race's result
+- the last race's result, with places gained or lost since the start
 - on this day: Grands Prix won on today's date, first wins, titles clinched
   (from 1991) and drivers born on it, then the day's main story in a
   paragraph from Wikipedia, which stays up twice as long. On a quiet day it
   takes in the week around it
+
+`RACEBOARD_PAGES` picks which of these to show, and `RACEBOARD_PAGE_S` how
+long each stays up.
+
+**Make it yours:** `RACEBOARD_FAVOURITE=HAM` puts a blue strip behind your
+driver everywhere they appear. `RACEBOARD_BIG_TEXT=1` swaps the full field for
+the top six in double-size text, and a favourite further back takes the sixth
+row. `RACEBOARD_NIGHT=23:00-07:00` dims the pages between sessions overnight,
+or blanks them with `RACEBOARD_NIGHT_BRIGHTNESS=0`; a session at night still
+shows in full.
 
 Country flags, drawn LED by LED at 10×7, mark the host of the next Grand
 Prix, every driver in the standings and results, and each team's home in the
@@ -179,6 +195,7 @@ result. `RACEBOARD_INDYCAR=0` turns IndyCar off.
 | Live timing | `livetiming.formula1.com/signalrcore` | F1's own feed. Unofficial and undocumented; no login needed for timing. Car telemetry and GPS need an F1 TV login, so RaceBoard doesn't use them. |
 | Schedule, standings, results, history | [Jolpica](https://github.com/jolpica/jolpica-f1) (`api.jolpi.ca`) | The successor to the Ergast API. Free, no key. Every winner since 1950 is fetched once and kept in `data/history.json`, refreshed weekly. Where each title was clinched, and every driver's birthday, are worked out once (a few minutes of paced requests the first time) and kept in `data/lore.json`. |
 | MotoGP: calendar, live timing, standings, results | MotoGP's own API (`api.motogp.pulselive.com`) | The one motogp.com runs on. Unofficial and undocumented; no login. Live timing is polled every 4 s, only while a MotoGP session is on. Standings and results are kept in `data/motogp.json`. |
+| The new F1 calendar, over the winter | ESPN's public API (`site.api.espn.com`) | Unofficial; no key. Only asked until Jolpica has the new season. |
 | IndyCar: live timing | IndyCar's Race Control (`indycar.blob.core.windows.net/racecontrol`) | The JSON file racecontrol.indycar.com reads. Unofficial and undocumented; no login. Checked every 30 s over a race weekend, every 4 s while a session writes to it, and only fetched when it has changed. |
 | IndyCar: season, standings, last result | ESPN's public API (`site.api.espn.com`) | Unofficial; no key. Race days only, no session times. Kept in `data/indycar.json`. |
 | Race weekend forecast | [Open-Meteo](https://open-meteo.com/) | Free, no key. |
@@ -348,6 +365,13 @@ All in `raceboard.env`; see `raceboard.env.example` for the full list.
 | `RACEBOARD_REPLAY` | | Replay a recording instead of the live feed |
 | `RACEBOARD_REPLAY_SPEED` | `1` | Replay speed multiplier |
 | `RACEBOARD_LOGOS` | `1` | Team logos on the timing tower; `0` shows each team's colour bar |
+| `RACEBOARD_FAVOURITE` | | Driver codes (`HAM`, or `HAM,ALO`) to pick out with a blue strip |
+| `RACEBOARD_BIG_TEXT` | `0` | `1` shows the top six in double-size text instead of the whole field |
+| `RACEBOARD_BRIGHTNESS` | `100` | LED brightness, percent |
+| `RACEBOARD_NIGHT` | | Night hours, e.g. `23:00-07:00`, when the pages between sessions dim |
+| `RACEBOARD_NIGHT_BRIGHTNESS` | `20` | Brightness in those hours, percent; `0` blanks the board |
+| `RACEBOARD_PAGES` | all | Pages to show between sessions, comma separated: `next`, `track`, `facts`, `sprint`, `quali`, `drivers`, `teams`, `last`, `motogp`, `indycar`, `today`, `story` |
+| `RACEBOARD_PAGE_S` | `12` | Seconds each of those pages stays up |
 | `RACEBOARD_MOTOGP` | `1` | MotoGP's timing tower and pages; `0` turns them off |
 | `RACEBOARD_MOTOGP_REPLAY` | | Replay a MotoGP recording instead of its live feed |
 | `RACEBOARD_INDYCAR` | `1` | IndyCar's timing tower and pages; `0` turns them off |

@@ -71,3 +71,31 @@ _alerts = os.environ.get("RACEBOARD_ALERTS", "all").strip().lower()
 ALERTS = (set(_ALERT_KINDS) if _alerts in ("", "all") else
           set() if _alerts in ("none", "0", "off") else
           {a.strip() for a in _alerts.split(",") if a.strip() in _ALERT_KINDS})
+
+# A driver (three-letter code) or several to pick out wherever they appear.
+FAVOURITES = [x.strip().upper() for x in os.environ.get("RACEBOARD_FAVOURITE", "").split(",") if x.strip()]
+
+# The timing tower in double-size text, with only the leaders on it.
+BIG_TEXT = _on("RACEBOARD_BIG_TEXT", "0")
+
+# Between sessions: which pages to show (all of them when empty), and for how long.
+PAGES = [x.strip().lower() for x in os.environ.get("RACEBOARD_PAGES", "").split(",")
+         if x.strip() and x.strip().lower() != "all"]
+PAGE_S = max(2, _float("RACEBOARD_PAGE_S", 12))
+
+# How bright the LEDs are, in percent, and between the NIGHT hours. A night
+# brightness of 0 blanks the board.
+BRIGHTNESS = min(100, max(0, _float("RACEBOARD_BRIGHTNESS", 100)))
+NIGHT_BRIGHTNESS = min(100, max(0, _float("RACEBOARD_NIGHT_BRIGHTNESS", 20)))
+
+
+def _hours(text):
+    """'23:00-07:00' as minutes past midnight, or None."""
+    try:
+        a, b = ((int(h) * 60 + int(m)) for h, m in (t.strip().split(":") for t in text.split("-")))
+        return (a, b) if 0 <= a < 1440 and 0 <= b <= 1440 and a != b else None
+    except ValueError:
+        return None
+
+
+NIGHT = _hours(os.environ.get("RACEBOARD_NIGHT", ""))

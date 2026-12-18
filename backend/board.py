@@ -156,6 +156,9 @@ def _session_window(info):
         return None, None
 
 
+_DELAYED = re.compile(r"\b(START|SESSION|RACE)\b.*\bDELAYED\b")
+
+
 def _hms(s):
     try:
         h, m, sec = (int(float(x)) for x in s.split(":"))
@@ -251,7 +254,8 @@ def build(feed):
             "pit_out": bool(line.get("PitOut")),
             "retired": bool(line.get("Retired")),
             "stopped": bool(line.get("Stopped")),
-            "out": bool(line.get("KnockedOut")),
+            # the race feed still carries qualifying's flag, so only believe it there
+            "out": is_quali and bool(line.get("KnockedOut")),
             "last": (line.get("LastLapTime") or {}).get("Value") or "",
             "fastest": ((stats.get(num) or {}).get("PersonalBestLapTime") or {}).get("Position") == 1,
             "laps_done": line.get("NumberOfLaps"),
@@ -307,10 +311,16 @@ def build(feed):
     # with the session still Inactive.
     formation = bool(is_race and start and status == "Inactive"
                      and timedelta(0) <= feed.now() - start <= timedelta(minutes=20))
-    if formation:
-        track_text = "FORMATION LAP"
-
     msgs = _list((st.get("RaceControlMessages") or {}).get("Messages"))
+    delayed = status == "Inactive" and not starts_in and any(
+        _DELAYED.search((m.get("Message") or "").upper()) for m in msgs)
+    if delayed:
+        track_text, formation = "START DELAYED", False
+    elif formation:
+        track_text = "FORMATION LAP"
+    # race control switches overtake mode off at the start and around safety cars
+    overtake = next((m["Message"].upper() for m in reversed(msgs)
+                     if (m.get("Message") or "").upper() in ("OVERTAKE ENABLED", "OVERTAKE DISABLED")), "")
     rc = [{"text": m.get("Message", ""), "flag": m.get("Flag"), "cat": m.get("Category"),
            "utc": m.get("Utc")} for m in msgs[-5:]]
 
@@ -328,6 +338,7 @@ def build(feed):
         "remaining_s": remaining,
         "starts_in_s": starts_in,
         "formation": formation,
+        "no_overtake": status == "Started" and overtake == "OVERTAKE DISABLED",
         "rows": rows,
         "race_control": rc,
         "weather": {"air": w.get("AirTemp"), "track": w.get("TrackTemp"),

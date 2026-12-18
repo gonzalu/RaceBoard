@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 import logging
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -38,6 +38,16 @@ def _local(iso):
     dt = datetime.fromisoformat(iso)
     dt = dt.astimezone(TZ) if TZ else dt.astimezone()
     return dt.strftime("%a %d %b %H:%M").upper()
+
+
+def _brightness(mode, now):
+    """Percent. Night hours dim the pages between sessions, never a session."""
+    if config.NIGHT and mode != "timing":
+        start, end = config.NIGHT
+        m = now.hour * 60 + now.minute
+        if (start <= m < end) if start < end else (m >= start or m < end):
+            return config.NIGHT_BRIGHTNESS
+    return config.BRIGHTNESS
 
 
 def _build_id():
@@ -108,11 +118,20 @@ def api_board():
         if x and x.get("next"):
             x["next"] = dict(x["next"], sessions=[dict(s, local=_local(s["utc"])) for s in x["next"]["sessions"]])
     alerts.update(timing)
-    today = datetime.now(TZ).date() if TZ else date.today()
+    now = datetime.now(TZ)
+    today = now.date()
+    outline = circuits.outline(nxt["lat"], nxt["long"], nxt.get("circuitId")) if nxt and "lat" in nxt else None
     return {
         "build": BUILD,
         "mode": mode,
-        "options": {"logos": config.LOGOS},
+        "options": {
+            "logos": config.LOGOS,
+            "favourites": config.FAVOURITES,
+            "big_text": config.BIG_TEXT,
+            "pages": config.PAGES,
+            "page_s": config.PAGE_S,
+            "brightness": _brightness(mode, now),
+        },
         "feed": {
             "connected": feed.connected,
             "replay": feed.replay,
@@ -131,8 +150,10 @@ def api_board():
             "quali": sched.get("quali"),
             "sprint": sched.get("sprint"),
             "forecast": sched.get("forecast"),
-            "map": circuits.outline(nxt["lat"], nxt["long"], nxt.get("circuitId")) if nxt and "lat" in nxt else None,
+            "map": outline,
             "track": history.at_circuit(nxt["circuitId"]) if nxt and nxt.get("circuitId") else None,
+            "facts": history.facts(nxt["circuitId"], outline and outline["length_m"])
+                     if nxt and nxt.get("circuitId") else None,
             "today": lore.on_this_day(today),
             "motogp": moto,
             "indycar": indy,

@@ -28,7 +28,6 @@ const CHAR_W = 6, CHAR_H = 8;
 const CFG = {
   POLL_MS: 1000,
   FIELD_MS: 8000,     // how long each timing column (interval, gap, last lap) holds
-  PAGE_MS: 12000,     // between sessions: how long each page holds
   RC_MS: 4000,        // a long race control message pages in chunks this fast
   MAP_EVERY_MS: 20000, // during a session, the car map comes up this often
   MAP_MS: 5000,        // and stays this long (0: never)
@@ -95,6 +94,19 @@ const drawCentered = (y, t, c, s = 1) => drawText(Math.round((W - textW(t, s)) /
 const orIf = (v, d) => (v == null ? d : v);
 const fit = (t, n) => String(orIf(t, '')).slice(0, n);
 const hex = h => parseInt(h || 'ffffff', 16);
+
+// the server's settings (raceboard.env), or d until the first answer
+function option(name, d) {
+  const o = data && data.options;
+  return o && o[name] != null ? o[name] : d;
+}
+
+// RACEBOARD_FAVOURITE: the driver's row gets a dark blue strip behind it
+const isFav = code => option('favourites', []).indexOf(code) >= 0;
+const FAV_BG = 0x0b2a55;
+function favStrip(code, x, y, w, h) {
+  if (isFav(code)) fillRect(x, y, w, h, FAV_BG);
+}
 
 // a 5-wide, 3-high triangle, up or down, centred on a text line
 function drawArrow(x, y, up, color) {
@@ -328,6 +340,7 @@ function drawTowerRow(t, r, i, field, index) {
   const x0 = T_COL_X[i < ROWS ? 0 : 1];
   const y = T_Y0 + (i % ROWS) * T_PITCH;   // the text's top row; the logo starts one above
   const dim = r.out || isOut(t, r);
+  favStrip(r.tla, x0 + 10, y - 1, T_COL_W - 10, 9);
   // the team's logo, or (no logo for the team, MotoGP) its colour bar
   if (dim || !teamLogoDrawn(r.team, x0, y - 1)) fillRect(x0 + 3, y, 2, 7, dim ? C.faint : hex(r.colour));
   drawRight(x0 + 23, y, orIf(r.pos, '-'), dim ? C.dim : C.text);
@@ -347,6 +360,39 @@ function drawTowerRow(t, r, i, field, index) {
   // pit column: P in the pit lane, E on the way out
   if (!dim && r.in_pit) drawText(x0 + 129, y, 'P', C.cyan);
   else if (!dim && r.pit_out) drawText(x0 + 129, y, 'E', C.green);
+}
+
+// RACEBOARD_BIG_TEXT: the leaders only, at twice the size. A favourite
+// further back takes the last row, so they're always on screen.
+const BIG_ROWS = 6, BIG_PITCH = 20;
+
+function drawBigRows(t, field) {
+  const all = t.rows.map((r, i) => [r, i]);
+  const list = all.slice(0, BIG_ROWS);
+  const fav = all.filter(x => isFav(x[0].tla))[0];
+  if (fav && fav[1] >= BIG_ROWS) list[BIG_ROWS - 1] = fav;
+  list.forEach(([r, index], i) => {
+    const y = T_Y0 + i * BIG_PITCH;
+    const dim = r.out || isOut(t, r);
+    favStrip(r.tla, 0, y - 1, W, 18);
+    if (dim || !teamLogoDrawn(r.team, 1, y + 3)) fillRect(3, y, 4, 15, dim ? C.faint : hex(r.colour));
+    drawRight(38, y, orIf(r.pos, '-'), dim ? C.dim : C.text, 2);
+    if (r.mark === 'pen') drawMark(43, y + 4, MARKS.inv, C.red);
+    else if (r.mark === 'inv') drawMark(43, y + 4, MARKS.inv, C.yellow);
+    else if (r.fastest && !dim) drawMark(43, y + 4, MARKS.fast, C.purple);
+    drawText(53, y, r.tla, dim ? C.dim : (r.fastest ? C.purple : C.text), 2);
+    const [v, col] = rowValue(t, r, field, index);
+    if (v.length > 10) drawRight(208, y + 4, v, col);
+    else drawRight(208, y, v, col, 2);
+    if (r.tyre) {
+      drawText(220, y, r.tyre, dim ? C.dim : (TYRE[r.tyre] || C.text), 2);
+      if (r.tyre_laps != null) drawRight(247, y + 4, fit(r.tyre_laps, 2), C.dim);
+    } else if (r.number) {
+      drawRight(247, y, fit(r.number, 2), C.dim, 2);
+    }
+    if (!dim && r.in_pit) drawText(258, y, 'P', C.cyan, 2);
+    else if (!dim && r.pit_out) drawText(258, y, 'E', C.green, 2);
+  });
 }
 
 // Qualifying knockout lines: Q1 drops the bottom half of the cars past ten
@@ -391,6 +437,7 @@ function buildTimingFrame(data, fieldIdx, rcIdx) {
     drawCentered(11, `STARTS IN ${fmtClock(startsIn)}`, C.black);
   } else if (tc === 'green' || !t.track.text) {
     drawText(0, 11, t.track.text || '', C.green);
+    if (t.no_overtake) drawCentered(11, 'OVERTAKE OFF', C.amber);
     drawRight(W - 1, 11, label, C.dim);
   } else {
     const bg = { yellow: C.yellow, red: C.red, white: C.white }[tc] || C.text;
@@ -399,8 +446,12 @@ function buildTimingFrame(data, fieldIdx, rcIdx) {
   }
   hLine(21, C.faint);
 
-  t.rows.slice(0, ROWS * 2).forEach((r, i) => drawTowerRow(t, r, i, field, i));
-  drawCutLines(t);
+  if (option('big_text', false)) {
+    drawBigRows(t, field);
+  } else {
+    t.rows.slice(0, ROWS * 2).forEach((r, i) => drawTowerRow(t, r, i, field, i));
+    drawCutLines(t);
+  }
 
   // footer: race control, or the weather when race control has nothing to say
   hLine(H - 11, C.faint);
@@ -439,10 +490,24 @@ function chunk(text, n) {
 
 /* ---------- between sessions ---------- */
 
+// RACEBOARD_PAGES' names for the pages that aren't called the same here
+const PAGE_GROUP = {
+  moto_next: 'motogp', moto_riders: 'motogp', moto_last: 'motogp',
+  indy_next: 'indycar', indy_drivers: 'indycar', indy_last: 'indycar',
+};
+
 function idlePages(idle) {
+  const want = option('pages', []);
+  const all = allPages(idle);
+  const some = all.filter(p => want.indexOf(PAGE_GROUP[p] || p) >= 0);
+  return some.length ? some : all;   // a list with nothing to show would leave the board empty
+}
+
+function allPages(idle) {
   const pages = [];
   if (idle.next) pages.push('next');
   if (idle.next && (idle.track || idle.forecast || idle.map)) pages.push('track');
+  if (idle.next && idle.facts) pages.push('facts');
   if (idle.sprint && idle.sprint.length) pages.push('sprint');
   if (idle.quali && idle.quali.length) pages.push('quali');
   if (idle.drivers.length) pages.push('drivers');
@@ -511,6 +576,7 @@ function drawStandings(title, round, list) {
   hLine(21, C.faint);
   list.slice(0, ROWS * 2).forEach((d, i) => {
     const x0 = COL_X[i < ROWS ? 0 : 1], y = ROW_Y0 + (i % ROWS) * ROW_PITCH;
+    favStrip(d.code, x0 + 3, y - 1, 116, 9);
     fillRect(x0, y, 2, 7, hex(d.colour));
     drawRight(x0 + 15, y, orIf(d.pos, '-'), C.text);
     drawFlag(d.flag, x0 + 19, y);
@@ -545,11 +611,13 @@ function drawResult(name, results) {
   hLine(21, C.faint);
   results.slice(0, ROWS * 2).forEach((r, i) => {
     const x0 = COL_X[i < ROWS ? 0 : 1], y = ROW_Y0 + (i % ROWS) * ROW_PITCH;
+    favStrip(r.code, x0 + 3, y - 1, 123, 9);
     fillRect(x0, y, 2, 7, hex(r.colour));
     drawRight(x0 + 15, y, r.pos, C.text);
     drawFlag(r.flag, x0 + 19, y);
     drawText(x0 + 32, y, r.code, i === 0 ? C.amber : C.text);
-    drawRight(x0 + 117, y, fit(r.result, 10), i === 0 ? C.amber : C.dim);
+    drawRight(x0 + (r.gained == null ? 117 : 105), y, fit(r.result, r.gained == null ? 10 : 9), i === 0 ? C.amber : C.dim);
+    drawChange(x0 + 125, y, r.gained);
   });
 }
 
@@ -851,6 +919,36 @@ function buildTrackFrame(idle) {
   }
 }
 
+// The track in numbers: a label and a double-size value to a row.
+function buildFactsFrame(idle) {
+  const n = idle.next, f = idle.facts;
+  const name = n.name.toUpperCase().replace(' GRAND PRIX', ' GP');
+  if (drawFlag(n.flag, 0, 1)) drawText(FLAG_W + 4, 1, fit(name, 26), C.text);
+  else drawText(0, 1, fit(name, 28), C.text);
+  drawRight(W - 1, 1, 'TRACK FACTS', C.dim);
+  hLine(12, C.faint);
+  const rows = [];
+  if (f.length_m) rows.push(['LENGTH', `${(f.length_m / 1000).toFixed(3)} KM`, C.text]);
+  if (f.laps) {
+    rows.push(['LAPS', f.laps, C.text]);
+    rows.push(['DISTANCE', `${Math.round(f.laps * f.length_m / 1000)} KM`, C.text]);
+  }
+  if (f.record) {
+    rows.push(['LAP RECORD', f.record.time, C.purple]);
+    rows.push(['SET BY', `${f.record.driver} ${f.record.season}`, C.text, f.record.team]);
+  }
+  if (f.winner) rows.push(['LAST WINNER', `${f.winner.driver} ${f.winner.season}`, C.amber, f.winner.team]);
+  const step = 21, top = 18 + Math.round((6 - rows.length) * step / 2);
+  rows.forEach((r, i) => {
+    const y = top + i * step;
+    const scale = textW(r[1], 2) > W - 76 ? 1 : 2;
+    const dy = scale === 1 ? 4 : 0;
+    drawText(0, y + 4, r[0], C.dim);
+    drawRight(W - 1, y + dy, r[1], r[2], scale);
+    if (TEAM_COLOURS[r[3]]) fillRect(W - 1 - textW(r[1], scale) - 6, y, 3, 14, hex(TEAM_COLOURS[r[3]]));
+  });
+}
+
 // Jolpica's team ids to livery colours, for the history pages; the feed and
 // the standings carry their own
 const TEAM_COLOURS = {
@@ -865,6 +963,7 @@ function buildSprintFrame(idle) {
   hLine(21, C.faint);
   idle.sprint.slice(0, ROWS * 2).forEach((r, i) => {
     const x0 = COL_X[i < ROWS ? 0 : 1], y = ROW_Y0 + (i % ROWS) * ROW_PITCH;
+    favStrip(r.code, x0 + 3, y - 1, 116, 9);
     fillRect(x0, y, 2, 7, hex(r.colour));
     drawRight(x0 + 15, y, r.pos, C.text);
     drawFlag(r.flag, x0 + 19, y);
@@ -880,6 +979,7 @@ function buildQualiFrame(idle) {
   hLine(21, C.faint);
   idle.quali.slice(0, ROWS * 2).forEach((q, i) => {
     const x0 = COL_X[i < ROWS ? 0 : 1], y = ROW_Y0 + (i % ROWS) * ROW_PITCH;
+    favStrip(q.code, x0 + 3, y - 1, 116, 9);
     fillRect(x0, y, 2, 7, hex(q.colour));
     drawRight(x0 + 15, y, orIf(q.pos, '-'), C.text);
     drawFlag(q.flag, x0 + 19, y);
@@ -943,6 +1043,7 @@ function buildIdleFrame(idle, pageIdx) {
   else if (page === 'drivers') buildDriversFrame(idle);
   else if (page === 'teams') buildTeamsFrame(idle);
   else if (page === 'track') buildTrackFrame(idle);
+  else if (page === 'facts') buildFactsFrame(idle);
   else if (page === 'quali') buildQualiFrame(idle);
   else if (page === 'sprint') buildSprintFrame(idle);
   else if (page === 'today') buildTodayFrame(idle);
@@ -1107,7 +1208,7 @@ function tick() {
   if (now - lastField >= CFG.FIELD_MS) { fieldIdx++; lastField = now; }
   const pages = data && data.mode === 'idle' && data.idle ? idlePages(data.idle) : [];
   const hold = pages[pageIdx % (pages.length || 1)] === 'story' ? 2 : 1;   // a paragraph takes longer to read
-  if (now - lastPage >= CFG.PAGE_MS * hold) { pageIdx++; lastPage = now; }
+  if (now - lastPage >= option('page_s', 12) * 1000 * hold) { pageIdx++; lastPage = now; }
   if (now - lastRc >= CFG.RC_MS) { rcIdx++; lastRc = now; }
   paint();
 }
@@ -1121,6 +1222,9 @@ function paint() {
   else if (data.mode === 'timing' && data.timing && carMapDue(data.timing)) buildCarMapFrame(data);
   else if (data.mode === 'timing' && data.timing) buildTimingFrame(data, fieldIdx, rcIdx);
   else buildIdleFrame(data.idle, pageIdx);
+  // dimmed as a whole, by RACEBOARD_BRIGHTNESS or the night hours
+  const level = String(option('brightness', 100) / 100);
+  if (cvs.style.opacity !== level) cvs.style.opacity = level;
   render();
 }
 
