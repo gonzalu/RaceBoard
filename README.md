@@ -275,13 +275,33 @@ default, so an old file keeps working after an update. But new versions add
 settings, and `raceboard.env.example` explains each one. To get the new file
 with your own values already filled in:
 
+```bash
+cd ~/RaceBoard
+bash update-env.sh
+```
+
+It lists the settings of yours it's keeping and the ones that are new, and asks
+before it changes anything. The old file is kept as a dated backup. Set
+anything new you like in `raceboard.env`, then restart:
+
+```bash
+sudo systemctl restart raceboard
+```
+
+`bash update-env.sh --yes` skips the question. A setting of yours that the
+example no longer has is kept at the end of the file. Comments you wrote
+yourself aren't carried over; they're in the backup.
+
+<details>
+<summary>The same thing by hand</summary>
+
 **1. Build the merged file.** This takes the new example and puts every setting
 you have switched on in its place:
 
 ```bash
 cd ~/RaceBoard
 awk -F= '
-  NR == FNR { if (/^[A-Z0-9_]+=/) mine[$1] = $0; next }
+  FILENAME == ARGV[1] { if (/^[A-Z0-9_]+=/) mine[$1] = $0; next }
   { key = $1; sub(/^#/, "", key) }
   /^#?[A-Z0-9_]+=/ && key in mine { print mine[key]; delete mine[key]; next }
   { print }
@@ -305,8 +325,7 @@ mv raceboard.env.new raceboard.env
 sudo systemctl restart raceboard
 ```
 
-A setting of yours that the example no longer has is kept at the end of the
-file. Comments you wrote yourself aren't carried over; they're in the backup.
+</details>
 
 ## Getting it onto a TV
 
